@@ -34,7 +34,12 @@ pub const KNOB_MAX: f32 = 10.0;
 /// Amp controls (written by the GUI) and meters (written by the audio thread).
 #[derive(Debug)]
 pub struct Params {
+    /// Gain of the drive channel.
     pub gain: AtomicF32,
+    /// Gain of the clean channel (kept separately so switching channels recalls each sound).
+    pub clean_gain: AtomicF32,
+    /// Channel select: `true` = drive, `false` = clean.
+    pub drive: AtomicBool,
     pub bass: AtomicF32,
     pub mid: AtomicF32,
     pub treble: AtomicF32,
@@ -56,6 +61,8 @@ impl Default for Params {
     fn default() -> Self {
         Self {
             gain: AtomicF32::new(5.0),
+            clean_gain: AtomicF32::new(5.0),
+            drive: AtomicBool::new(true),
             bass: AtomicF32::new(5.0),
             mid: AtomicF32::new(5.0),
             treble: AtomicF32::new(5.0),
@@ -76,6 +83,17 @@ impl Params {
     }
     pub fn set_cab(&self, v: bool) {
         self.cab.store(v, Ordering::Relaxed)
+    }
+    /// `true` when the drive channel is selected, `false` for clean.
+    pub fn drive(&self) -> bool {
+        self.drive.load(Ordering::Relaxed)
+    }
+    pub fn set_drive(&self, v: bool) {
+        self.drive.store(v, Ordering::Relaxed)
+    }
+    /// The gain knob of the currently selected channel.
+    pub fn active_gain(&self) -> &AtomicF32 {
+        if self.drive() { &self.gain } else { &self.clean_gain }
     }
     pub fn bypass(&self) -> bool {
         self.bypass.load(Ordering::Relaxed)
@@ -99,9 +117,13 @@ pub mod map {
         (k / KNOB_MAX).clamp(0.0, 1.0)
     }
 
-    /// Total drive in dB: 0 .. +45 dB.
+    /// Drive channel pre-gain in dB: 0 .. +45 dB.
     pub fn gain_db(k: f32) -> f32 {
         45.0 * norm(k)
+    }
+    /// Clean channel pre-gain in dB: −6 .. +12 dB (clean, just breaking up near 10).
+    pub fn clean_gain_db(k: f32) -> f32 {
+        -6.0 + 18.0 * norm(k)
     }
     /// Tone controls: 5 = flat, 0 = −12 dB, 10 = +12 dB.
     pub fn tone_db(k: f32) -> f32 {

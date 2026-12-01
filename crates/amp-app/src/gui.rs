@@ -53,7 +53,8 @@ impl AmpApp {
         };
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
-            knob(ui, &p.gain, "GAIN", 5.0, 84.0);
+            // One GAIN knob that follows the selected channel; each channel remembers its own.
+            knob(ui, p.active_gain(), "GAIN", 5.0, 84.0);
             ui.add_space(14.0);
             knob(ui, &p.bass, "BASS", 5.0, 84.0);
             knob(ui, &p.mid, "MIDDLE", 5.0, 84.0);
@@ -75,6 +76,17 @@ impl AmpApp {
     fn switches(&mut self, ui: &mut Ui) {
         let p = &self.params;
         ui.horizontal(|ui| {
+            let mut clean = !p.drive();
+            if toggle(ui, &mut clean, "CLEAN", "Clean channel (C toggles channels)") {
+                p.set_drive(false);
+                self.last_save = Instant::now() - Duration::from_secs(9);
+            }
+            let mut drive = p.drive();
+            if toggle(ui, &mut drive, "DRIVE", "Distortion channel (C toggles channels)") {
+                p.set_drive(true);
+                self.last_save = Instant::now() - Duration::from_secs(9);
+            }
+            ui.add_space(12.0);
             let mut cab = p.cab();
             if toggle(ui, &mut cab, "CAB SIM", "Speaker cabinet simulation (turn off if you use a real amp/cab)") {
                 p.set_cab(cab);
@@ -148,6 +160,10 @@ impl eframe::App for AmpApp {
         let ctx = ui.ctx().clone();
         if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
             self.params.set_bypass(!self.params.bypass());
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::C)) {
+            self.params.set_drive(!self.params.drive());
+            self.last_save = Instant::now() - Duration::from_secs(9);
         }
 
         egui::CentralPanel::default().frame(Frame::NONE.fill(BG).inner_margin(Margin::same(16))).show(ui, |ui| {

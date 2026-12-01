@@ -1,7 +1,7 @@
 # Guitar Amp — Architecture
 
 A simple, low-latency guitar amp simulator in Rust. Five controls: **Gain, Bass, Middle,
-Treble, Volume** — plus a noise gate, cabinet-sim toggle and bypass.
+Treble, Volume** — plus Clean/Drive channels, a noise gate, cabinet-sim toggle and bypass.
 
 Target hardware: Focusrite Scarlett 2i2 (3rd gen), electric guitar on input 1 (INST mode),
 Linux + PipeWire.
@@ -55,6 +55,8 @@ Real-time rules in callbacks: **no allocation, no locks, no I/O, no panics**.
 4. **Drive (4× oversampled)**: Kaiser-windowed sinc polyphase interpolator/decimator.
    Gain knob → 0…+45 dB pre-gain split over two asymmetric soft-clip stages
    (`tanh(x + bias) − tanh(bias)` → even harmonics), with a one-pole interstage LPF.
+   **Clean channel** reuses the same stage with its own gain knob mapped to −6…+12 dB and the
+   tight HPF held at 20 Hz; switching channels just glides the smoothed gains (click-free).
 5. **Level compensation**: `pregain^-0.3`, so turning up Gain doesn't explode loudness.
 6. **Tone stack** (RBJ biquads, ±12 dB, knob 5 = flat):
    Bass low-shelf 120 Hz · Middle peak 700 Hz (Q 0.8) · Treble high-shelf 3.2 kHz.

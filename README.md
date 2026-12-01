@@ -5,8 +5,8 @@ Plug in your guitar, open the app, play.
 
 ![Guitar Amp screenshot](docs/screenshot.png)
 
-- **Five knobs:** Gain, Bass, Middle, Treble, Volume. Also a noise gate, a cab-sim switch and
-  bypass.
+- **Five knobs:** Gain, Bass, Middle, Treble, Volume. Also **Clean / Drive channels**, a noise
+  gate, a cab-sim switch and bypass.
 - **Low latency:** talks to PipeWire directly. Uses a 32-frame buffer by default, about 2 ms
   inside the app.
 - **Sounds smooth when driven hard:** two asymmetric soft-clip stages, 4× oversampled to avoid
@@ -99,7 +99,8 @@ if `~/.cargo/bin` is on your `PATH`.
 
 | Control | What it does |
 |---|---|
-| **GAIN** | Amount of distortion: 0 is clean, 5 is crunch, 10 is high gain. Loudness is compensated so it doesn't jump in level. |
+| **CLEAN / DRIVE** | Channel select (also the **C** key). Each channel remembers its own GAIN setting. |
+| **GAIN** | On DRIVE: amount of distortion, 0 is clean, 5 is crunch, 10 is high gain. On CLEAN: input level, clean throughout and just starting to break up at 10. Loudness is compensated so it doesn't jump in level. |
 | **BASS / MIDDLE / TREBLE** | ±12 dB at 120 Hz / 700 Hz / 3.2 kHz. 5 is flat. |
 | **VOLUME** | Master output. 0 is silent. |
 | **GATE** | Noise gate threshold. 0 is off; turn it up until hum disappears between notes. |

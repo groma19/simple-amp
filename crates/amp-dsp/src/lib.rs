@@ -103,8 +103,14 @@ impl Amp {
 
     fn targets(&self) -> Targets {
         let p = &self.params;
-        let gain_db = map::gain_db(p.gain.get());
-        let gain_norm = gain_db / map::gain_db(params::KNOB_MAX);
+        // Both channels share the drive stage; switching just glides the smoothed gains,
+        // so it's click-free. The clean channel stays in the near-linear part of the clipper.
+        let (gain_db, gain_norm) = if p.drive() {
+            let db = map::gain_db(p.gain.get());
+            (db, db / map::gain_db(params::KNOB_MAX))
+        } else {
+            (map::clean_gain_db(p.clean_gain.get()), 0.0)
+        };
         Targets {
             g1: map::db_to_lin(0.55 * gain_db),
             g2: map::db_to_lin(0.45 * gain_db),
@@ -287,5 +293,53 @@ mod tests {
         // −70 dBFS hum: should be gated out.
         let out = render(p, 60.0, 10f32.powf(-70.0 / 20.0), 1.0);
         assert!(rms(&out[24_000..]) < 1e-4);
+    }
+
+    /// Energy above the fundamental relative to total, via a crude residual after a best-fit sine.
+    fn thd(x: &[f32], freq: f32) -> f32 {
+        let fs = 48_000.0;
+        let (mut s, mut c) = (0.0f32, 0.0f32);
+        for (n, v) in x.iter().enumerate() {
+            let ph = 2.0 * PI * freq * n as f32 / fs;
+            s += v * ph.sin();
+            c += v * ph.cos();
+        }
+        let (s, c) = (2.0 * s / x.len() as f32, 2.0 * c / x.len() as f32);
+        let resid: Vec<f32> = x
+            .iter()
+            .enumerate()
+            .map(|(n, v)| {
+                let ph = 2.0 * PI * freq * n as f32 / fs;
+                v - s * ph.sin() - c * ph.cos()
+            })
+            .collect();
+        rms(&resid) / rms(x)
+    }
+
+    #[test]
+    fn clean_channel_is_cleaner_than_drive() {
+        let clean = Params::default();
+        clean.set_drive(false);
+        clean.clean_gain.set(5.0);
+        clean.set_cab(false);
+        let drive = Params::default();
+        drive.gain.set(5.0);
+        drive.set_cab(false);
+        // 200 Hz over exactly 1 s window of whole cycles.
+        let c = render(clean, 200.0, 0.2, 1.5);
+        let d = render(drive, 200.0, 0.2, 1.5);
+        let (tc, td) = (thd(&c[24_000..72_000], 200.0), thd(&d[24_000..72_000], 200.0));
+        assert!(tc < 0.05, "clean THD {tc}");
+        assert!(td > 3.0 * tc, "drive THD {td} vs clean {tc}");
+    }
+
+    #[test]
+    fn channels_keep_their_own_gain() {
+        let p = Params::default();
+        p.gain.set(8.0);
+        p.clean_gain.set(2.0);
+        assert_eq!(p.active_gain().get(), 8.0);
+        p.set_drive(false);
+        assert_eq!(p.active_gain().get(), 2.0);
     }
 }

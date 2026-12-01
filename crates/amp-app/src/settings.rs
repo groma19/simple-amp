@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct Settings {
     pub gain: f32,
+    pub clean_gain: f32,
+    /// `true` = drive channel, `false` = clean.
+    pub drive: bool,
     pub bass: f32,
     pub mid: f32,
     pub treble: f32,
@@ -27,6 +30,8 @@ impl Default for Settings {
         let p = Params::default();
         Self {
             gain: p.gain.get(),
+            clean_gain: p.clean_gain.get(),
+            drive: p.drive(),
             bass: p.bass.get(),
             mid: p.mid.get(),
             treble: p.treble.get(),
@@ -70,6 +75,8 @@ impl Settings {
 
     pub fn apply_to(&self, p: &Params) {
         p.gain.set(self.gain);
+        p.clean_gain.set(self.clean_gain);
+        p.set_drive(self.drive);
         p.bass.set(self.bass);
         p.mid.set(self.mid);
         p.treble.set(self.treble);
@@ -80,6 +87,8 @@ impl Settings {
 
     pub fn capture_from(&mut self, p: &Params) {
         self.gain = p.gain.get();
+        self.clean_gain = p.clean_gain.get();
+        self.drive = p.drive();
         self.bass = p.bass.get();
         self.mid = p.mid.get();
         self.treble = p.treble.get();
