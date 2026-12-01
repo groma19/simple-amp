@@ -204,7 +204,7 @@ impl eframe::App for AmpApp {
                 .inner_margin(Margin::symmetric(22, 14))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("RUST AMP").font(FontId::proportional(22.0)).color(ACCENT).strong());
+                        ui.label(RichText::new("SIMPLE AMP").font(FontId::proportional(22.0)).color(ACCENT).strong());
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let on = !self.params.bypass() && self.engine.is_ok();
                             let (c, r) = (ui.cursor().right_top() + vec2(-8.0, 12.0), 6.0);
