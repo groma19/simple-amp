@@ -1,0 +1,266 @@
+//! The amp's front panel.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use amp_dsp::params::{Params, map};
+use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Frame, Margin, RichText, Stroke, StrokeKind, Ui, pos2, vec2};
+
+use crate::audio::AudioEngine;
+use crate::knob::{ACCENT, Knob};
+use crate::settings::Settings;
+
+const PANEL: Color32 = Color32::from_rgb(0x1E, 0x1B, 0x18);
+const BG: Color32 = Color32::from_rgb(0x10, 0x0F, 0x0E);
+
+pub struct AmpApp {
+    params: Arc<Params>,
+    engine: Result<AudioEngine, String>,
+    settings: Settings,
+    in_meter: Meter,
+    out_meter: Meter,
+    last_save: Instant,
+}
+
+impl AmpApp {
+    pub fn new(params: Arc<Params>, engine: Result<AudioEngine, String>, settings: Settings) -> Self {
+        Self {
+            params,
+            engine,
+            settings,
+            in_meter: Meter::default(),
+            out_meter: Meter::default(),
+            last_save: Instant::now(),
+        }
+    }
+
+    fn save(&mut self) {
+        self.settings.capture_from(&self.params);
+        self.settings.save();
+        self.last_save = Instant::now();
+    }
+
+    fn knob_row(&mut self, ui: &mut Ui) {
+        let p = self.params.clone();
+        let mut changed = false;
+        let mut knob = |ui: &mut Ui, param: &amp_dsp::AtomicF32, label: &str, default: f32, d: f32| {
+            let mut v = param.get();
+            if Knob::new(&mut v, label).default_value(default).diameter(d).show(ui).changed() {
+                param.set(v);
+                changed = true;
+            }
+        };
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            knob(ui, &p.gain, "GAIN", 5.0, 84.0);
+            ui.add_space(14.0);
+            knob(ui, &p.bass, "BASS", 5.0, 84.0);
+            knob(ui, &p.mid, "MIDDLE", 5.0, 84.0);
+            knob(ui, &p.treble, "TREBLE", 5.0, 84.0);
+            ui.add_space(14.0);
+            knob(ui, &p.volume, "VOLUME", 3.0, 84.0);
+            ui.add_space(14.0);
+            ui.vertical(|ui| {
+                ui.add_space(18.0);
+                knob(ui, &p.gate, "GATE", 0.0, 52.0);
+            });
+        });
+        if changed {
+            // Debounced autosave so a crash or kill doesn't lose your sound.
+            self.last_save = Instant::now() - Duration::from_secs(9);
+        }
+    }
+
+    fn switches(&mut self, ui: &mut Ui) {
+        let p = &self.params;
+        ui.horizontal(|ui| {
+            let mut cab = p.cab();
+            if toggle(ui, &mut cab, "CAB SIM", "Speaker cabinet simulation (turn off if you use a real amp/cab)") {
+                p.set_cab(cab);
+                self.last_save = Instant::now() - Duration::from_secs(9);
+            }
+            let mut bypass = p.bypass();
+            if toggle(ui, &mut bypass, "BYPASS", "Clean DI signal (Space)") {
+                p.set_bypass(bypass);
+            }
+            ui.add_space(12.0);
+            let gate_on = map::gate_threshold_db(p.gate.get()).is_some();
+            if gate_on {
+                let open = p.gate_open.get() > 0.5;
+                let (txt, col) = if open { ("gate open", Color32::from_rgb(0x6C, 0xC0, 0x6C)) } else { ("gate closed", Color32::from_gray(110)) };
+                ui.label(RichText::new(txt).color(col).small());
+            }
+        });
+    }
+
+    fn meters(&mut self, ui: &mut Ui) {
+        let in_db = self.in_meter.update(self.params.in_peak.take());
+        let out_db = self.out_meter.update(self.params.out_peak.take());
+        ui.horizontal(|ui| {
+            meter(ui, "IN", in_db, self.in_meter.clip_hold());
+            ui.add_space(16.0);
+            meter(ui, "OUT", out_db, self.out_meter.clip_hold());
+        });
+        if self.in_meter.clip_hold() {
+            ui.label(
+                RichText::new("Input is clipping: turn down the GAIN knob on the Scarlett.")
+                    .color(Color32::from_rgb(0xE0, 0x60, 0x50))
+                    .small(),
+            );
+        } else if self.in_meter.peak_db < -45.0 {
+            ui.label(
+                RichText::new("No guitar signal? Check cable, Input 1, INST button and the Scarlett gain.")
+                    .color(Color32::from_gray(120))
+                    .small(),
+            );
+        }
+    }
+
+    fn status(&self, ui: &mut Ui) {
+        match &self.engine {
+            Ok(e) => {
+                let s = &e.stats;
+                let under = s.underruns.load(Ordering::Relaxed) + s.xruns.load(Ordering::Relaxed);
+                ui.label(
+                    RichText::new(format!(
+                        "{}  →  {}   ·   {} Hz · {} frames · ~{:.1} ms   ·   dropouts {}",
+                        e.input_name,
+                        e.output_name,
+                        e.sample_rate,
+                        s.quantum.load(Ordering::Relaxed),
+                        e.latency_ms(),
+                        under
+                    ))
+                    .color(Color32::from_gray(110))
+                    .small(),
+                );
+            }
+            Err(msg) => {
+                ui.label(RichText::new(format!("Audio error: {msg}")).color(Color32::from_rgb(0xE0, 0x60, 0x50)));
+            }
+        }
+    }
+}
+
+impl eframe::App for AmpApp {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
+            self.params.set_bypass(!self.params.bypass());
+        }
+
+        egui::CentralPanel::default().frame(Frame::NONE.fill(BG).inner_margin(Margin::same(16))).show(ui, |ui| {
+            // Faceplate.
+            Frame::NONE
+                .fill(PANEL)
+                .stroke(Stroke::new(2.0, Color32::from_rgb(0x8A, 0x6A, 0x30)))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(22, 14))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("RUST AMP").font(FontId::proportional(22.0)).color(ACCENT).strong());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let on = !self.params.bypass() && self.engine.is_ok();
+                            let (c, r) = (ui.cursor().right_top() + vec2(-8.0, 12.0), 6.0);
+                            ui.painter().circle_filled(c, r, if on { Color32::from_rgb(0xE0, 0x30, 0x20) } else { Color32::from_gray(50) });
+                            ui.add_space(20.0);
+                        });
+                    });
+                    ui.add_space(6.0);
+                    self.knob_row(ui);
+                    ui.add_space(4.0);
+                    self.switches(ui);
+                });
+            ui.add_space(12.0);
+            self.meters(ui);
+            ui.add_space(6.0);
+            self.status(ui);
+        });
+
+        if self.last_save.elapsed() > Duration::from_secs(10) {
+            self.save();
+            self.last_save = Instant::now() + Duration::from_secs(3600); // until next change
+        }
+        ctx.request_repaint_after(Duration::from_millis(33));
+    }
+
+    fn on_exit(&mut self) {
+        self.save();
+    }
+}
+
+fn toggle(ui: &mut Ui, on: &mut bool, label: &str, hint: &str) -> bool {
+    let text = RichText::new(label).small().strong().color(if *on { Color32::BLACK } else { Color32::from_gray(170) });
+    let btn = egui::Button::new(text).fill(if *on { ACCENT } else { Color32::from_gray(40) }).min_size(vec2(78.0, 24.0));
+    let resp = ui.add(btn).on_hover_text(hint);
+    if resp.clicked() {
+        *on = !*on;
+        true
+    } else {
+        false
+    }
+}
+
+/// Peak meter with fall-off and a clip indicator that holds for a moment.
+struct Meter {
+    peak_db: f32,
+    last: Instant,
+    clipped_at: Option<Instant>,
+}
+
+impl Default for Meter {
+    fn default() -> Self {
+        Self { peak_db: -90.0, last: Instant::now(), clipped_at: None }
+    }
+}
+
+impl Meter {
+    fn update(&mut self, peak: f32) -> f32 {
+        let dt = self.last.elapsed().as_secs_f32();
+        self.last = Instant::now();
+        let db = map::lin_to_db(peak);
+        self.peak_db = db.max(self.peak_db - 30.0 * dt).max(-90.0);
+        if peak >= 0.98 {
+            self.clipped_at = Some(Instant::now());
+        }
+        self.peak_db
+    }
+    fn clip_hold(&self) -> bool {
+        self.clipped_at.is_some_and(|t| t.elapsed() < Duration::from_millis(1500))
+    }
+}
+
+fn meter(ui: &mut Ui, label: &str, db: f32, clip: bool) {
+    const W: f32 = 240.0;
+    const H: f32 = 12.0;
+    ui.label(RichText::new(label).small().color(Color32::from_gray(150)));
+    let (rect, _) = ui.allocate_exact_size(vec2(W + 90.0, H), egui::Sense::hover());
+    let bar = egui::Rect::from_min_size(rect.min, vec2(W, H));
+    let p = ui.painter();
+    p.rect_filled(bar, 2.0, Color32::from_gray(30));
+    let frac = ((db + 60.0) / 60.0).clamp(0.0, 1.0);
+    let color = if db > -3.0 {
+        Color32::from_rgb(0xE0, 0x50, 0x40)
+    } else if db > -12.0 {
+        Color32::from_rgb(0xE0, 0xC0, 0x40)
+    } else {
+        Color32::from_rgb(0x5C, 0xB8, 0x5C)
+    };
+    p.rect_filled(egui::Rect::from_min_size(bar.min, vec2(W * frac, H)), 2.0, color);
+    // −12 / −6 dB ticks.
+    for t in [-24.0f32, -12.0, -6.0] {
+        let x = bar.min.x + W * (t + 60.0) / 60.0;
+        p.line_segment([pos2(x, bar.min.y), pos2(x, bar.max.y)], Stroke::new(1.0, Color32::from_black_alpha(150)));
+    }
+    let clip_rect = egui::Rect::from_min_size(pos2(bar.max.x + 6.0, bar.min.y), vec2(H, H));
+    p.rect_filled(clip_rect, 2.0, if clip { Color32::from_rgb(0xF0, 0x30, 0x20) } else { Color32::from_gray(40) });
+    p.rect_stroke(clip_rect, 2.0, Stroke::new(1.0, Color32::from_gray(70)), StrokeKind::Inside);
+    p.text(
+        pos2(clip_rect.max.x + 6.0, clip_rect.center().y),
+        Align2::LEFT_CENTER,
+        if db > -89.0 { format!("{db:>5.1} dB") } else { "  -∞ dB".into() },
+        FontId::monospace(11.0),
+        Color32::from_gray(140),
+    );
+}

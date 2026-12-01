@@ -108,7 +108,7 @@ impl Oversampler {
 fn dot(a: &[f32], b: &[f32]) -> f32 {
     // Four accumulators let the compiler vectorise.
     let mut acc = [0f32; 4];
-    for (ca, cb) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+    for (ca, cb) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0) {
         for i in 0..4 {
             acc[i] += ca[i] * cb[i];
         }

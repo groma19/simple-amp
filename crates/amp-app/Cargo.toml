@@ -1,0 +1,22 @@
+[package]
+name = "amp-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Guitar amp: real-time audio + GUI"
+
+[[bin]]
+name = "guitar-amp"
+path = "src/main.rs"
+
+[dependencies]
+amp-dsp = { path = "../amp-dsp" }
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+cpal = { version = "0.18.2", features = ["pipewire", "realtime"] }
+dirs = "7.0.0"
+eframe = "0.37"
+hound = "3.5"
+ringbuf = "0.6"
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.2.3"

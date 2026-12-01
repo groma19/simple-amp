@@ -1,0 +1,90 @@
+//! Persisted settings: the amp comes back sounding the way you left it.
+
+use std::path::PathBuf;
+
+use amp_dsp::params::Params;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub gain: f32,
+    pub bass: f32,
+    pub mid: f32,
+    pub treble: f32,
+    pub volume: f32,
+    pub gate: f32,
+    pub cab: bool,
+    /// Device name substrings; `None` = auto-detect the Scarlett.
+    pub input_device: Option<String>,
+    pub output_device: Option<String>,
+    pub input_channel: usize,
+    pub buffer: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let p = Params::default();
+        Self {
+            gain: p.gain.get(),
+            bass: p.bass.get(),
+            mid: p.mid.get(),
+            treble: p.treble.get(),
+            volume: p.volume.get(),
+            gate: p.gate.get(),
+            cab: p.cab(),
+            input_device: None,
+            output_device: None,
+            input_channel: 0,
+            buffer: 128,
+        }
+    }
+}
+
+impl Settings {
+    pub fn path() -> Option<PathBuf> {
+        dirs::config_dir().map(|d| d.join("guitar-amp").join("settings.toml"))
+    }
+
+    pub fn load() -> Self {
+        let Some(path) = Self::path() else { return Self::default() };
+        match std::fs::read_to_string(&path) {
+            Ok(s) => toml::from_str(&s).unwrap_or_else(|e| {
+                eprintln!("ignoring invalid {}: {e}", path.display());
+                Self::default()
+            }),
+            Err(_) => Self::default(),
+        }
+    }
+
+    pub fn save(&self) {
+        let Some(path) = Self::path() else { return };
+        let result = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|_| std::fs::write(&path, toml::to_string_pretty(self).unwrap_or_default()));
+        if let Err(e) = result {
+            eprintln!("could not save {}: {e}", path.display());
+        }
+    }
+
+    pub fn apply_to(&self, p: &Params) {
+        p.gain.set(self.gain);
+        p.bass.set(self.bass);
+        p.mid.set(self.mid);
+        p.treble.set(self.treble);
+        p.volume.set(self.volume);
+        p.gate.set(self.gate);
+        p.set_cab(self.cab);
+    }
+
+    pub fn capture_from(&mut self, p: &Params) {
+        self.gain = p.gain.get();
+        self.bass = p.bass.get();
+        self.mid = p.mid.get();
+        self.treble = p.treble.get();
+        self.volume = p.volume.get();
+        self.gate = p.gate.get();
+        self.cab = p.cab();
+    }
+}
