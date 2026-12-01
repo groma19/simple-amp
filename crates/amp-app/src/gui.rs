@@ -92,6 +92,11 @@ impl AmpApp {
                 p.set_cab(cab);
                 self.last_save = Instant::now() - Duration::from_secs(9);
             }
+            let mut reverb = p.reverb();
+            if toggle(ui, &mut reverb, "REVERB", "Room reverb (R)") {
+                p.set_reverb(reverb);
+                self.last_save = Instant::now() - Duration::from_secs(9);
+            }
             let mut bypass = p.bypass();
             if toggle(ui, &mut bypass, "BYPASS", "Clean DI signal (Space)") {
                 p.set_bypass(bypass);
@@ -160,6 +165,10 @@ impl eframe::App for AmpApp {
         let ctx = ui.ctx().clone();
         if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
             self.params.set_bypass(!self.params.bypass());
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::R)) {
+            self.params.set_reverb(!self.params.reverb());
+            self.last_save = Instant::now() - Duration::from_secs(9);
         }
         if ctx.input(|i| i.key_pressed(egui::Key::C)) {
             self.params.set_drive(!self.params.drive());

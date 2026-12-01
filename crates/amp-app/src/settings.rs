@@ -18,6 +18,7 @@ pub struct Settings {
     pub volume: f32,
     pub gate: f32,
     pub cab: bool,
+    pub reverb: bool,
     /// Device name substrings; `None` = auto-detect the Scarlett.
     pub input_device: Option<String>,
     pub output_device: Option<String>,
@@ -38,6 +39,7 @@ impl Default for Settings {
             volume: p.volume.get(),
             gate: p.gate.get(),
             cab: p.cab(),
+            reverb: p.reverb(),
             input_device: None,
             output_device: None,
             input_channel: 0,
@@ -83,6 +85,7 @@ impl Settings {
         p.volume.set(self.volume);
         p.gate.set(self.gate);
         p.set_cab(self.cab);
+        p.set_reverb(self.reverb);
     }
 
     pub fn capture_from(&mut self, p: &Params) {
@@ -95,5 +98,6 @@ impl Settings {
         self.volume = p.volume.get();
         self.gate = p.gate.get();
         self.cab = p.cab();
+        self.reverb = p.reverb();
     }
 }

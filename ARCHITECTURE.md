@@ -1,7 +1,7 @@
 # Guitar Amp — Architecture
 
 A simple, low-latency guitar amp simulator in Rust. Five controls: **Gain, Bass, Middle,
-Treble, Volume** — plus Clean/Drive channels, a noise gate, cabinet-sim toggle and bypass.
+Treble, Volume** — plus Clean/Drive channels, reverb, a noise gate, cabinet-sim toggle and bypass.
 
 Target hardware: Focusrite Scarlett 2i2 (3rd gen), electric guitar on input 1 (INST mode),
 Linux + PipeWire.
@@ -23,7 +23,7 @@ Linux + PipeWire.
    │ DC block ─► gate ─► tight HPF ─► [4× oversampled:            │
    │   pre-gain ─► clip stage 1 ─► interstage LPF ─► clip stage 2]│
    │ ─► DC block ─► level comp ─► tone stack (B/M/T)              │
-   │ ─► cab sim ─► volume ─► soft limiter ─► L+R                  │
+   │ ─► cab sim ─► reverb ─► volume ─► soft limiter ─► L+R        │
    └──────────────────────────────▲───────────────────────────────┘
                                   │ Arc<Params> (atomics, lock-free)
    ┌──────────────────────────────┴───────────────┐
@@ -63,8 +63,12 @@ Real-time rules in callbacks: **no allocation, no locks, no I/O, no panics**.
 7. **Cab sim** (toggle): HPF 80 Hz, resonance +3 dB @ 110 Hz, −3 dB @ 500 Hz,
    +2.5 dB presence @ 2.5 kHz, 4th-order Butterworth LPF @ 5 kHz.
    Future: impulse-response convolution.
-8. **Volume**: knob 0 = mute, otherwise −40 … +6 dB.
-9. **Soft limiter**: transparent below 0.8, soft-saturates to ±1.
+8. **Reverb** (toggle): Freeverb topology, 8 damped combs → 4 allpasses, mono, ~1.5 s decay,
+   tail ≈ −14 dB under the dry signal. The toggle gates only the reverb's *input*, so turning it
+   off lets the tail decay naturally. Buffers are preallocated; tiny values are flushed to avoid
+   denormal slowdowns.
+9. **Volume**: knob 0 = mute, otherwise −40 … +6 dB.
+10. **Soft limiter**: transparent below 0.8, soft-saturates to ±1.
 
 All scalar gains are smoothed per sample (~20 ms); filter coefficients are recomputed per
 block only when their control moved.

@@ -6,6 +6,7 @@ pub mod gate;
 pub mod onepole;
 pub mod oversample;
 pub mod params;
+pub mod reverb;
 pub mod tonestack;
 
 use std::sync::Arc;
@@ -14,6 +15,7 @@ use drive::Drive;
 use gate::Gate;
 use onepole::{OnePoleHp, Smoother};
 use params::{Params, map};
+use reverb::Reverb;
 use tonestack::{Cab, ToneStack};
 
 pub use params::AtomicF32;
@@ -35,12 +37,14 @@ pub struct Amp {
     dc_out: OnePoleHp,
     tone: ToneStack,
     cab: Cab,
+    reverb: Reverb,
 
     g1: Smoother,
     g2: Smoother,
     comp: Smoother,
     volume: Smoother,
     cab_mix: Smoother,
+    reverb_send: Smoother,
     bypass_mix: Smoother,
     tone_db: [f32; 3],
     tight_hz: f32,
@@ -57,11 +61,13 @@ impl Amp {
             dc_out: OnePoleHp::new(fs, 10.0),
             tone: ToneStack::new(fs),
             cab: Cab::new(fs),
+            reverb: Reverb::new(fs),
             g1: Smoother::new(fs, 20.0, 1.0),
             g2: Smoother::new(fs, 20.0, 1.0),
             comp: Smoother::new(fs, 20.0, 1.0),
             volume: Smoother::new(fs, 20.0, 0.0),
             cab_mix: Smoother::new(fs, 10.0, 1.0),
+            reverb_send: Smoother::new(fs, 10.0, 0.0),
             bypass_mix: Smoother::new(fs, 10.0, 0.0),
             tone_db: [0.0; 3],
             tight_hz: 20.0,
@@ -73,6 +79,7 @@ impl Amp {
         amp.g2.value = t.g2;
         amp.comp.value = t.comp;
         amp.cab_mix.value = t.cab;
+        amp.reverb_send.value = t.reverb;
         amp.bypass_mix.value = t.bypass;
         amp.tone_db = t.tone_db;
         amp.tone.set(t.tone_db[0], t.tone_db[1], t.tone_db[2]);
@@ -99,6 +106,7 @@ impl Amp {
         self.dc_out.reset();
         self.tone.reset();
         self.cab.reset();
+        self.reverb.reset();
     }
 
     fn targets(&self) -> Targets {
@@ -121,6 +129,7 @@ impl Amp {
             volume: map::volume_lin(p.volume.get()),
             gate_db: map::gate_threshold_db(p.gate.get()),
             cab: if p.cab() { 1.0 } else { 0.0 },
+            reverb: if p.reverb() { 1.0 } else { 0.0 },
             bypass: if p.bypass() { 1.0 } else { 0.0 },
         }
     }
@@ -165,6 +174,8 @@ impl Amp {
             let c = self.cab.process(d);
             let cab_mix = self.cab_mix.next(t.cab);
             let wet = d + cab_mix * (c - d);
+            // Toggling only gates the reverb's input, so switching off lets the tail ring out.
+            let wet = wet + self.reverb.process(wet * self.reverb_send.next(t.reverb));
 
             // Bypass = clean DI (delayed path differences are inaudible at these latencies).
             let byp = self.bypass_mix.next(t.bypass);
@@ -196,6 +207,7 @@ struct Targets {
     volume: f32,
     gate_db: Option<f32>,
     cab: f32,
+    reverb: f32,
     bypass: f32,
 }
 
@@ -331,6 +343,29 @@ mod tests {
         let (tc, td) = (thd(&c[24_000..72_000], 200.0), thd(&d[24_000..72_000], 200.0));
         assert!(tc < 0.05, "clean THD {tc}");
         assert!(td > 3.0 * tc, "drive THD {td} vs clean {tc}");
+    }
+
+    #[test]
+    fn reverb_rings_on_after_input_stops() {
+        let make = |on: bool| {
+            let p = Params::default();
+            p.set_reverb(on);
+            p
+        };
+        // 0.5 s tone then silence; measure 100–600 ms after the tone stops.
+        let tail = |p: Params| {
+            let fs = 48_000.0;
+            let mut a = Amp::new(fs, Arc::new(p));
+            let mut buf: Vec<f32> = (0..48_000)
+                .map(|n| if n < 24_000 { 0.2 * (2.0 * PI * 220.0 * n as f32 / fs).sin() } else { 0.0 })
+                .collect();
+            for c in buf.chunks_mut(100) {
+                a.process(c);
+            }
+            rms(&buf[28_800..48_000])
+        };
+        let (dry, verb) = (tail(make(false)), tail(make(true)));
+        assert!(verb > 1e-3 && verb > 100.0 * dry, "dry {dry} verb {verb}");
     }
 
     #[test]

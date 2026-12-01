@@ -5,8 +5,8 @@ Plug in your guitar, open the app, play.
 
 ![Guitar Amp screenshot](docs/screenshot.png)
 
-- **Five knobs:** Gain, Bass, Middle, Treble, Volume. Also **Clean / Drive channels**, a noise
-  gate, a cab-sim switch and bypass.
+- **Five knobs:** Gain, Bass, Middle, Treble, Volume. Also **Clean / Drive channels**, reverb,
+  a noise gate, a cab-sim switch and bypass.
 - **Low latency:** talks to PipeWire directly. Uses a 32-frame buffer by default, about 2 ms
   inside the app.
 - **Sounds smooth when driven hard:** two asymmetric soft-clip stages, 4× oversampled to avoid
@@ -105,6 +105,7 @@ if `~/.cargo/bin` is on your `PATH`.
 | **VOLUME** | Master output. 0 is silent. |
 | **GATE** | Noise gate threshold. 0 is off; turn it up until hum disappears between notes. |
 | **CAB SIM** | Speaker-cabinet simulation. Turn it off when you feed a real guitar amp or cabinet. |
+| **REVERB** | Room reverb on/off (also the **R** key). Switching off lets the tail ring out. |
 | **BYPASS** | Clean, unprocessed guitar (also the **Space** key). |
 
 **Knobs:** drag up/down or scroll to turn. Hold **Shift** for fine control and

@@ -47,6 +47,7 @@ pub struct Params {
     /// 0 = gate off.
     pub gate: AtomicF32,
     pub cab: AtomicBool,
+    pub reverb: AtomicBool,
     pub bypass: AtomicBool,
 
     /// Peak |x| of the raw input since the GUI last read it.
@@ -69,6 +70,7 @@ impl Default for Params {
             volume: AtomicF32::new(3.0),
             gate: AtomicF32::new(0.0),
             cab: AtomicBool::new(true),
+            reverb: AtomicBool::new(false),
             bypass: AtomicBool::new(false),
             in_peak: AtomicF32::new(0.0),
             out_peak: AtomicF32::new(0.0),
@@ -94,6 +96,12 @@ impl Params {
     /// The gain knob of the currently selected channel.
     pub fn active_gain(&self) -> &AtomicF32 {
         if self.drive() { &self.gain } else { &self.clean_gain }
+    }
+    pub fn reverb(&self) -> bool {
+        self.reverb.load(Ordering::Relaxed)
+    }
+    pub fn set_reverb(&self, v: bool) {
+        self.reverb.store(v, Ordering::Relaxed)
     }
     pub fn bypass(&self) -> bool {
         self.bypass.load(Ordering::Relaxed)
