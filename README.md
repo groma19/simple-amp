@@ -1,38 +1,130 @@
 # Guitar Amp
 
-A simple, low-latency guitar amp in Rust: **Gain, Bass, Middle, Treble, Volume**, plus a noise
-gate, cab-sim switch and bypass. Built for a Focusrite Scarlett 2i2 on Linux/PipeWire.
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
+A simple, low-latency guitar amp simulator for Linux, written in Rust.
+Plug in your guitar, open the app, play.
 
-## Play
+![Guitar Amp screenshot](docs/screenshot.png)
 
-1. Guitar into **Input 1**, press **INST**. **Direct Monitor OFF**. Headphones into the Scarlett.
-2. Run it:
+- **Five knobs:** Gain, Bass, Middle, Treble, Volume. Also a noise gate, a cab-sim switch and
+  bypass.
+- **Low latency:** talks to PipeWire directly. Uses a 32-frame buffer by default, about 2 ms
+  inside the app.
+- **Sounds smooth when driven hard:** two asymmetric soft-clip stages, 4× oversampled to avoid
+  aliasing fizz.
+- **Remembers your sound:** settings are saved and restored on the next launch.
+- **Works without a guitar:** an offline mode runs a recorded DI track through the amp.
 
-   ```sh
-   cargo run --release            # or, after installing: guitar-amp / "Guitar Amp" in the app menu
-   ```
-3. Set the Scarlett's input gain so the app's **IN** meter peaks around −12…−6 dB when you dig in
-   (the clip light / red hint means turn it down).
+Built and tested with a **Focusrite Scarlett 2i2 (3rd gen)**, which it detects automatically.
+Any audio interface PipeWire can see will work (see [Other interfaces](#other-interfaces)).
 
-Controls: drag knobs up/down (or scroll), **Shift** for fine, **double-click** to reset,
-**Space** toggles bypass. Settings are saved to `~/.config/guitar-amp/settings.toml`.
+## Requirements
 
-## Install
+- **Linux with PipeWire** (the default on most current distros).
+- **Rust 1.95+** ([rustup.rs](https://rustup.rs)).
+- **Build dependencies:** PipeWire and ALSA development headers, plus `clang` (the PipeWire
+  bindings are generated with bindgen).
+
+| Distro | Command |
+|---|---|
+| Arch / CachyOS / Manjaro | `sudo pacman -S --needed pipewire alsa-lib clang pkgconf` |
+| Debian / Ubuntu | `sudo apt install libpipewire-0.3-dev libspa-0.2-dev libasound2-dev clang pkg-config` |
+| Fedora | `sudo dnf install pipewire-devel alsa-lib-devel clang pkgconf-pkg-config` |
+
+## Build and run
+
+```sh
+git clone https://github.com/<you>/guitar-amp.git
+cd guitar-amp
+cargo run --release
+```
+
+## Install (app-menu launcher)
 
 ```sh
 cargo install --path crates/amp-app
-kbuildsycoca6   # KDE: refresh the app menu cache
 sed "s|^Exec=guitar-amp|Exec=$HOME/.cargo/bin/guitar-amp|" packaging/guitar-amp.desktop \
   > ~/.local/share/applications/guitar-amp.desktop
+kbuildsycoca6 2>/dev/null || update-desktop-database ~/.local/share/applications
 ```
 
-## Options
+"Guitar Amp" now appears in your application menu. You can also run `guitar-amp` from a terminal
+if `~/.cargo/bin` is on your `PATH`.
+
+## First-time setup
+
+1. Plug the guitar into **Input 1** and press the **INST** button.
+2. Turn **Direct Monitor OFF** on the interface. Otherwise you also hear the dry guitar.
+3. Plug headphones or monitors into the interface's outputs.
+4. Start with the app's **Volume** low. Play hard and set the interface's input **gain** so
+   the app's **IN** meter peaks around −12 to −6 dB. If the clip light turns red, turn the
+   input gain down.
+
+## Controls
+
+| Control | What it does |
+|---|---|
+| **GAIN** | Amount of distortion: 0 is clean, 5 is crunch, 10 is high gain. Loudness is compensated so it doesn't jump in level. |
+| **BASS / MIDDLE / TREBLE** | ±12 dB at 120 Hz / 700 Hz / 3.2 kHz. 5 is flat. |
+| **VOLUME** | Master output. 0 is silent. |
+| **GATE** | Noise gate threshold. 0 is off; turn it up until hum disappears between notes. |
+| **CAB SIM** | Speaker-cabinet simulation. Turn it off when you feed a real guitar amp or cabinet. |
+| **BYPASS** | Clean, unprocessed guitar (also the **Space** key). |
+
+**Knobs:** drag up/down or scroll to turn. Hold **Shift** for fine control and
+**double-click** to reset.
+
+Settings are saved to `~/.config/guitar-amp/settings.toml`.
+
+## Command-line options
 
 ```
 guitar-amp --list-devices            # show audio devices
-guitar-amp --buffer 64               # safer latency (default 32 ≈ 0.7 ms; raise if it crackles)
-guitar-amp -i "Input 2" -o "Speakers"
-guitar-amp --headless                # no window, prints levels
+guitar-amp --buffer 64               # buffer size in frames (default 32); raise it if you hear crackles
+guitar-amp -i "Input 2" -o "Speakers"  # choose devices by part of their name
+guitar-amp --channel 1               # use channel 2 of a multi-channel input device
+guitar-amp --headless                # no window, prints levels every 2 s (Ctrl+C to quit)
 guitar-amp --offline di.wav out.wav  # process a recorded DI track with the saved settings
 ```
+
+Options given on the command line (devices, channel, buffer) are remembered the next time you
+close the window normally.
+
+## Other interfaces
+
+Without options, the app picks the Scarlett's "Input 1" and its outputs. If no Scarlett is
+connected, it uses the system default input and output. For any other interface, run
+`guitar-amp --list-devices`, then pass part of the device names:
+
+```sh
+guitar-amp -i "Komplete Audio" -o "Komplete Audio"
+```
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Crackles or dropouts (the counter in the status line rises) | Use a bigger buffer: `--buffer 64` or `--buffer 128`. |
+| No sound, IN meter is flat | Check the cable, Input 1, the INST button and the input gain. Run `--list-devices` and pick the input with `-i`. |
+| Signal on IN but no sound out | Check that Volume isn't 0 and the interface's headphone/monitor knob is up. Check the output with `-o`. |
+| Hearing a dry signal too | Turn Direct Monitor off on the interface. |
+| Menu launcher does nothing | Make sure the `.desktop` file's `Exec=` line has the full path, then run `kbuildsycoca6` on KDE. |
+| Audio thread isn't real-time | Add your user to the `realtime` (or `audio`) group, or install `rtkit`. |
+
+## Development
+
+```sh
+cargo test       # DSP unit tests (filters, oversampling, gain staging, gate)
+cargo clippy --all-targets
+```
+
+```
+crates/
+├── amp-dsp/   # pure DSP library: no audio or GUI dependencies, real-time safe
+└── amp-app/   # the `guitar-amp` binary: PipeWire audio (cpal), egui GUI, settings
+```
+
+[ARCHITECTURE.md](ARCHITECTURE.md) describes the signal chain and design decisions.
+
+## License
+
+[MIT](LICENSE)

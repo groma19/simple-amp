@@ -3,6 +3,7 @@ name = "amp-dsp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 description = "Guitar amp DSP: drive, tone stack, cab sim"
 
 [dependencies]

@@ -3,6 +3,7 @@ name = "amp-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 description = "Guitar amp: real-time audio + GUI"
 
 [[bin]]
