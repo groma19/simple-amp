@@ -24,6 +24,8 @@ pub struct Settings {
     pub output_device: Option<String>,
     pub input_channel: usize,
     pub buffer: u32,
+    /// Folder for recorded takes; `None` = ~/Music/Simple Amp.
+    pub record_dir: Option<PathBuf>,
 }
 
 impl Default for Settings {
@@ -44,6 +46,7 @@ impl Default for Settings {
             output_device: None,
             input_channel: 0,
             buffer: 32,
+            record_dir: None,
         }
     }
 }

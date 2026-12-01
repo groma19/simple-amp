@@ -4,6 +4,7 @@ mod audio;
 mod gui;
 mod knob;
 mod offline;
+mod recorder;
 mod settings;
 mod tuner;
 
@@ -82,6 +83,7 @@ fn main() -> Result<()> {
         output: settings.output_device.clone(),
         channel: settings.input_channel,
         buffer: settings.buffer,
+        record_dir: settings.record_dir.clone().unwrap_or_else(recorder::default_dir),
     };
     let engine = audio::start(params.clone(), &opts);
     match &engine {
@@ -114,8 +116,8 @@ fn main() -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Simple Amp")
-            .with_inner_size([780.0, 420.0])
-            .with_min_inner_size([780.0, 420.0]),
+            .with_inner_size([780.0, 490.0])
+            .with_min_inner_size([780.0, 490.0]),
         ..Default::default()
     };
     let engine = engine.map_err(|e| format!("{e:#}"));

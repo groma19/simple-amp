@@ -135,6 +135,79 @@ impl AmpApp {
         }
     }
 
+    fn recorder_panel(&mut self, ui: &mut Ui) {
+        Frame::NONE
+            .fill(PANEL)
+            .stroke(Stroke::new(1.0, Color32::from_gray(55)))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::symmetric(22, 10))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(vec2(84.0, 30.0), egui::Sense::hover());
+                    ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, "RECORDER", FontId::proportional(10.0), Color32::from_gray(120));
+
+                    let Ok(engine) = &mut self.engine else {
+                        ui.label(RichText::new("no audio").small().color(Color32::from_gray(110)));
+                        return;
+                    };
+                    let rec = &mut engine.recorder;
+                    let recording = rec.is_recording();
+
+                    let (label, fill, text) = if recording {
+                        ("■  STOP", REC_RED, Color32::WHITE)
+                    } else {
+                        ("●  REC", Color32::from_gray(40), REC_RED)
+                    };
+                    let btn = egui::Button::new(RichText::new(label).small().strong().color(text)).fill(fill).min_size(vec2(78.0, TOGGLE_H));
+                    if ui.add(btn).on_hover_text("Record the amp sound plus a clean DI copy").clicked() {
+                        if recording {
+                            rec.stop();
+                        } else if let Err(e) = rec.start() {
+                            *rec.shared.error.lock().unwrap() = Some(format!("{e:#}"));
+                        }
+                    }
+
+                    ui.add_space(8.0);
+                    let secs = rec.seconds();
+                    let time = format!("{:02}:{:04.1}", (secs / 60.0) as u32, secs % 60.0);
+                    let time_color = if recording { Color32::from_gray(230) } else { Color32::from_gray(110) };
+                    ui.label(RichText::new(time).font(FontId::monospace(18.0)).color(time_color));
+                    if recording {
+                        // Blinking "on air" dot.
+                        let on = (ui.input(|i| i.time) * 2.0) as i64 % 2 == 0;
+                        let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), egui::Sense::hover());
+                        ui.painter().circle_filled(r.center(), 5.0, if on { REC_RED } else { Color32::from_gray(50) });
+                    }
+                    ui.add_space(8.0);
+
+                    let name = |p: &std::path::Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let dropped = rec.shared.dropped.load(Ordering::Relaxed);
+                    let (msg, color) = if let Some(e) = rec.error() {
+                        (e, Color32::from_rgb(0xE0, 0x60, 0x50))
+                    } else if dropped > 0 {
+                        (format!("disk too slow: {dropped} samples lost"), Color32::from_rgb(0xE0, 0x60, 0x50))
+                    } else if let Some(take) = &rec.last_take {
+                        let di = name(take).replace(".wav", "-di.wav");
+                        let verb = if recording { "Recording" } else { "Saved" };
+                        (format!("{verb} {} + {di}", name(take)), Color32::from_gray(140))
+                    } else {
+                        ("Records the amp sound and a clean DI track".to_owned(), Color32::from_gray(110))
+                    };
+                    ui.label(RichText::new(msg).small().color(color));
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let btn = egui::Button::new(RichText::new("OPEN FOLDER").small().strong().color(Color32::from_gray(170)))
+                            .fill(Color32::from_gray(40))
+                            .min_size(vec2(78.0, TOGGLE_H));
+                        if ui.add(btn).on_hover_text(rec.dir().display().to_string()).clicked() {
+                            let _ = std::fs::create_dir_all(rec.dir());
+                            let _ = std::process::Command::new("xdg-open").arg(rec.dir()).spawn();
+                        }
+                    });
+                });
+            });
+    }
+
     fn meters(&mut self, ui: &mut Ui) {
         let in_db = self.in_meter.update(self.params.in_peak.take());
         let out_db = self.out_meter.update(self.params.out_peak.take());
@@ -229,6 +302,8 @@ impl eframe::App for AmpApp {
                 });
             ui.add_space(10.0);
             self.tuner.show(ui, &self.params, self.engine.is_ok());
+            ui.add_space(10.0);
+            self.recorder_panel(ui);
             ui.add_space(12.0);
             self.meters(ui);
             ui.add_space(6.0);
@@ -243,11 +318,16 @@ impl eframe::App for AmpApp {
     }
 
     fn on_exit(&mut self) {
+        // Finish any take now so its WAV headers are written even if exit is abrupt.
+        if let Ok(e) = &mut self.engine {
+            e.recorder.stop();
+        }
         self.save();
     }
 }
 
 const TOGGLE_H: f32 = 24.0;
+const REC_RED: Color32 = Color32::from_rgb(0xE0, 0x30, 0x20);
 
 /// A small captioned cluster of switches.
 fn group(ui: &mut Ui, caption: &str, add: impl FnOnce(&mut Ui)) {

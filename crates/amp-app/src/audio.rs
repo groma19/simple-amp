@@ -4,6 +4,7 @@
 //! cycle on the same clock. The ring buffer between them only absorbs callback ordering; its
 //! fill level is trimmed to the minimum that never underruns.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -15,6 +16,8 @@ use cpal::{BufferSize, Device, Host, StreamConfig};
 use ringbuf::{HeapCons, HeapRb};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 
+use crate::recorder::Recorder;
+
 #[derive(Clone, Debug)]
 pub struct AudioOptions {
     /// Substring of the input device name (case-insensitive). `None` → auto (Scarlett input 1).
@@ -25,6 +28,8 @@ pub struct AudioOptions {
     pub channel: usize,
     /// Requested period size in frames (PipeWire quantum).
     pub buffer: u32,
+    /// Where recorded takes go.
+    pub record_dir: PathBuf,
 }
 
 /// Health counters shown in the GUI.
@@ -50,6 +55,8 @@ pub struct AudioEngine {
     pub stats: Arc<Stats>,
     /// Raw guitar input for the tuner, read on the GUI thread (drops samples when full).
     pub tuner_rx: HeapCons<f32>,
+    /// Declared after the streams so it drops (and finalizes any take) after they stop.
+    pub recorder: Recorder,
 }
 
 impl AudioEngine {
@@ -163,6 +170,8 @@ pub fn start(params: Arc<Params>, opts: &AudioOptions) -> Result<AudioEngine> {
     let mut amp = Amp::new(rate as f32, params);
     let amp_latency_samples = amp.latency_samples();
     let mut scratch = vec![0f32; 4096];
+    let mut di_scratch = vec![0f32; 4096];
+    let (recorder, mut rec_tap) = Recorder::new(rate, opts.record_dir.clone());
     let mut window_min = usize::MAX;
     let mut window_calls = 0u32;
     let out_stats = stats.clone();
@@ -198,7 +207,10 @@ pub fn start(params: Arc<Params>, opts: &AudioOptions) -> Result<AudioEngine> {
             buf[..pad].fill(0.0);
             let got = cons.pop_slice(&mut buf[pad..]);
             buf[pad + got..].fill(0.0);
+            let di = &mut di_scratch[..n];
+            di.copy_from_slice(buf);
             amp.process(buf);
+            rec_tap.push(di, buf);
             for (frame, &s) in data[written * out_ch..(written + n) * out_ch].chunks_exact_mut(out_ch).zip(buf.iter()) {
                 frame.fill(s);
             }
@@ -232,5 +244,6 @@ pub fn start(params: Arc<Params>, opts: &AudioOptions) -> Result<AudioEngine> {
         amp_latency_samples,
         stats,
         tuner_rx,
+        recorder,
     })
 }
