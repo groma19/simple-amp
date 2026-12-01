@@ -12,7 +12,7 @@ use amp_dsp::params::Params;
 use anyhow::{Context, Result, anyhow};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, Device, Host, StreamConfig};
-use ringbuf::HeapRb;
+use ringbuf::{HeapCons, HeapRb};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 
 #[derive(Clone, Debug)]
@@ -48,6 +48,8 @@ pub struct AudioEngine {
     pub sample_rate: u32,
     pub amp_latency_samples: usize,
     pub stats: Arc<Stats>,
+    /// Raw guitar input for the tuner, read on the GUI thread (drops samples when full).
+    pub tuner_rx: HeapCons<f32>,
 }
 
 impl AudioEngine {
@@ -144,10 +146,13 @@ pub fn start(params: Arc<Params>, opts: &AudioOptions) -> Result<AudioEngine> {
     stats.quantum.store(opts.buffer, Ordering::Relaxed);
 
     let (mut prod, mut cons) = HeapRb::<f32>::new(1 << 15).split();
+    // ~0.3 s at 48 kHz: plenty between GUI frames; overflow (window hidden) just drops samples.
+    let (mut tuner_tx, tuner_rx) = HeapRb::<f32>::new(1 << 14).split();
 
-    // --- Input: pick the guitar channel and queue it. ---
+    // --- Input: pick the guitar channel and queue it (and copy it for the tuner). ---
     let input_cb = move |data: &[f32], _: &cpal::InputCallbackInfo| {
         for frame in data.chunks_exact(in_ch) {
+            let _ = tuner_tx.try_push(frame[channel]);
             if prod.try_push(frame[channel]).is_err() {
                 break; // Ring full: output stalled. It will be trimmed on the other side.
             }
@@ -226,5 +231,6 @@ pub fn start(params: Arc<Params>, opts: &AudioOptions) -> Result<AudioEngine> {
         sample_rate: rate,
         amp_latency_samples,
         stats,
+        tuner_rx,
     })
 }

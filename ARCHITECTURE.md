@@ -1,7 +1,7 @@
 # Simple Amp — Architecture
 
 A simple, low-latency guitar amp simulator in Rust. Five controls: **Gain, Bass, Middle,
-Treble, Volume** — plus Clean/Drive channels, reverb, a noise gate, cabinet-sim toggle and bypass.
+Treble, Volume** — plus Clean/Drive channels, reverb, a noise gate, cabinet-sim toggle, bypass and a tuner.
 
 Target hardware: Focusrite Scarlett 2i2 (3rd gen), electric guitar on input 1 (INST mode),
 Linux + PipeWire.
@@ -69,6 +69,12 @@ Real-time rules in callbacks: **no allocation, no locks, no I/O, no panics**.
    denormal slowdowns.
 9. **Volume**: knob 0 = mute, otherwise −40 … +6 dB.
 10. **Soft limiter**: transparent below 0.8, soft-saturates to ±1.
+
+**Tuner.** The input callback also copies the raw guitar channel into a second SPSC ring
+(drops when full, never blocks). The GUI thread drains it each frame and runs YIN pitch detection
+(`amp_dsp::tuner`, 60–1200 Hz, ~0.7 ms per call) over the newest ~67 ms, then median-of-3 +
+glide smoothing for a steady needle. Heavy analysis therefore never touches the audio thread.
+Tuner MUTE ramps the master volume to zero through its smoother.
 
 All scalar gains are smoothed per sample (~20 ms); filter coefficients are recomputed per
 block only when their control moved.

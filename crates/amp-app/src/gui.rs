@@ -10,8 +10,9 @@ use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Frame, Margin, R
 use crate::audio::AudioEngine;
 use crate::knob::{ACCENT, Knob};
 use crate::settings::Settings;
+use crate::tuner::Tuner;
 
-const PANEL: Color32 = Color32::from_rgb(0x1E, 0x1B, 0x18);
+pub(crate) const PANEL: Color32 = Color32::from_rgb(0x1E, 0x1B, 0x18);
 const BG: Color32 = Color32::from_rgb(0x10, 0x0F, 0x0E);
 
 pub struct AmpApp {
@@ -20,12 +21,15 @@ pub struct AmpApp {
     settings: Settings,
     in_meter: Meter,
     out_meter: Meter,
+    tuner: Tuner,
     last_save: Instant,
 }
 
 impl AmpApp {
     pub fn new(params: Arc<Params>, engine: Result<AudioEngine, String>, settings: Settings) -> Self {
+        let rate = engine.as_ref().map_or(48_000.0, |e| e.sample_rate as f32);
         Self {
+            tuner: Tuner::new(rate),
             params,
             engine,
             settings,
@@ -186,6 +190,12 @@ impl eframe::App for AmpApp {
         if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
             self.params.set_bypass(!self.params.bypass());
         }
+        if ctx.input(|i| i.key_pressed(egui::Key::T)) {
+            self.params.set_mute(!self.params.mute());
+        }
+        if let Ok(e) = &mut self.engine {
+            self.tuner.update(&mut e.tuner_rx);
+        }
         if ctx.input(|i| i.key_pressed(egui::Key::R)) {
             self.params.set_reverb(!self.params.reverb());
             self.last_save = Instant::now() - Duration::from_secs(9);
@@ -206,7 +216,7 @@ impl eframe::App for AmpApp {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("SIMPLE AMP").font(FontId::proportional(22.0)).color(ACCENT).strong());
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let on = !self.params.bypass() && self.engine.is_ok();
+                            let on = !self.params.bypass() && !self.params.mute() && self.engine.is_ok();
                             let (c, r) = (ui.cursor().right_top() + vec2(-8.0, 12.0), 6.0);
                             ui.painter().circle_filled(c, r, if on { Color32::from_rgb(0xE0, 0x30, 0x20) } else { Color32::from_gray(50) });
                             ui.add_space(20.0);
@@ -217,6 +227,8 @@ impl eframe::App for AmpApp {
                     ui.add_space(4.0);
                     self.switches(ui);
                 });
+            ui.add_space(10.0);
+            self.tuner.show(ui, &self.params, self.engine.is_ok());
             ui.add_space(12.0);
             self.meters(ui);
             ui.add_space(6.0);
@@ -246,7 +258,7 @@ fn group(ui: &mut Ui, caption: &str, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-fn toggle(ui: &mut Ui, on: &mut bool, label: &str, hint: &str) -> bool {
+pub(crate) fn toggle(ui: &mut Ui, on: &mut bool, label: &str, hint: &str) -> bool {
     let text = RichText::new(label).small().strong().color(if *on { Color32::BLACK } else { Color32::from_gray(170) });
     let btn = egui::Button::new(text).fill(if *on { ACCENT } else { Color32::from_gray(40) }).min_size(vec2(78.0, TOGGLE_H));
     let resp = ui.add(btn).on_hover_text(hint);

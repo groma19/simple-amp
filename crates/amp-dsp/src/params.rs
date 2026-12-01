@@ -49,6 +49,8 @@ pub struct Params {
     pub cab: AtomicBool,
     pub reverb: AtomicBool,
     pub bypass: AtomicBool,
+    /// Silence the output (tuner mute). Not saved: the amp should never start muted.
+    pub mute: AtomicBool,
 
     /// Peak |x| of the raw input since the GUI last read it.
     pub in_peak: AtomicF32,
@@ -72,6 +74,7 @@ impl Default for Params {
             cab: AtomicBool::new(true),
             reverb: AtomicBool::new(false),
             bypass: AtomicBool::new(false),
+            mute: AtomicBool::new(false),
             in_peak: AtomicF32::new(0.0),
             out_peak: AtomicF32::new(0.0),
             gate_open: AtomicF32::new(1.0),
@@ -102,6 +105,12 @@ impl Params {
     }
     pub fn set_reverb(&self, v: bool) {
         self.reverb.store(v, Ordering::Relaxed)
+    }
+    pub fn mute(&self) -> bool {
+        self.mute.load(Ordering::Relaxed)
+    }
+    pub fn set_mute(&self, v: bool) {
+        self.mute.store(v, Ordering::Relaxed)
     }
     pub fn bypass(&self) -> bool {
         self.bypass.load(Ordering::Relaxed)

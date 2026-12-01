@@ -8,6 +8,7 @@ pub mod oversample;
 pub mod params;
 pub mod reverb;
 pub mod tonestack;
+pub mod tuner;
 
 use std::sync::Arc;
 
@@ -126,7 +127,8 @@ impl Amp {
             comp: map::db_to_lin(-0.3 * gain_db + OUTPUT_TRIM_DB),
             tight_hz: 20.0 + 280.0 * gain_norm,
             tone_db: [map::tone_db(p.bass.get()), map::tone_db(p.mid.get()), map::tone_db(p.treble.get())],
-            volume: map::volume_lin(p.volume.get()),
+            // Mute (for silent tuning) ramps through the volume smoother: no click.
+            volume: if p.mute() { 0.0 } else { map::volume_lin(p.volume.get()) },
             gate_db: map::gate_threshold_db(p.gate.get()),
             cab: if p.cab() { 1.0 } else { 0.0 },
             reverb: if p.reverb() { 1.0 } else { 0.0 },
@@ -366,6 +368,14 @@ mod tests {
         };
         let (dry, verb) = (tail(make(false)), tail(make(true)));
         assert!(verb > 1e-3 && verb > 100.0 * dry, "dry {dry} verb {verb}");
+    }
+
+    #[test]
+    fn mute_silences_output() {
+        let p = Params::default();
+        p.set_mute(true);
+        let out = render(p, 220.0, 0.5, 0.5);
+        assert!(out[4_800..].iter().all(|v| v.abs() < 1e-6));
     }
 
     #[test]

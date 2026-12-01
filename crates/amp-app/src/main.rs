@@ -5,6 +5,7 @@ mod gui;
 mod knob;
 mod offline;
 mod settings;
+mod tuner;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -113,8 +114,8 @@ fn main() -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Simple Amp")
-            .with_inner_size([780.0, 330.0])
-            .with_min_inner_size([780.0, 330.0]),
+            .with_inner_size([780.0, 420.0])
+            .with_min_inner_size([780.0, 420.0]),
         ..Default::default()
     };
     let engine = engine.map_err(|e| format!("{e:#}"));
