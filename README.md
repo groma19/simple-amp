@@ -69,8 +69,8 @@ guitar-amp -i "Scarlett" --channel 0
 ## Build and run
 
 ```sh
-git clone https://github.com/<you>/guitar-amp.git
-cd guitar-amp
+git clone https://github.com/groma19/simple-amp.git
+cd simple-amp
 cargo run --release
 ```
 
