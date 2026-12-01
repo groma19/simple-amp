@@ -22,6 +22,7 @@ Controls: drag knobs up/down (or scroll), **Shift** for fine, **double-click** t
 
 ```sh
 cargo install --path crates/amp-app
+kbuildsycoca6   # KDE: refresh the app menu cache
 sed "s|^Exec=guitar-amp|Exec=$HOME/.cargo/bin/guitar-amp|" packaging/guitar-amp.desktop \
   > ~/.local/share/applications/guitar-amp.desktop
 ```
@@ -30,7 +31,7 @@ sed "s|^Exec=guitar-amp|Exec=$HOME/.cargo/bin/guitar-amp|" packaging/guitar-amp.
 
 ```
 guitar-amp --list-devices            # show audio devices
-guitar-amp --buffer 64               # lower latency (default 128; raise to 256 if it crackles)
+guitar-amp --buffer 64               # safer latency (default 32 ≈ 0.7 ms; raise if it crackles)
 guitar-amp -i "Input 2" -o "Speakers"
 guitar-amp --headless                # no window, prints levels
 guitar-amp --offline di.wav out.wav  # process a recorded DI track with the saved settings

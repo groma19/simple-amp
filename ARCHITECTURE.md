@@ -36,7 +36,7 @@ Linux + PipeWire.
 
 | Concern | Choice | Why |
 |---|---|---|
-| Audio I/O | `cpal` 0.18 with the **native PipeWire host** | No JACK server or `pipewire-jack` needed. cpal puts both streams in one `node.group`, so they share a quantum and clock (no drift). `BufferSize::Fixed(n)` sets `node.latency` → low quantum. |
+| Audio I/O | `cpal` 0.18 with the **native PipeWire host** | No JACK server or `pipewire-jack` needed. cpal puts both streams in one `node.group`, so they share a quantum and clock (no drift). `BufferSize::Fixed(n)` sets `node.latency` → low quantum (default 32 frames, PipeWire's minimum here; ~1.8 ms in-app). |
 | In → out bridge | `ringbuf` SPSC + self-trimming fill level | Callbacks run in the same cycle; the ring only absorbs callback ordering. Underrun → pad, excess (>3 periods) → drop back to 2 periods. |
 | DSP | Hand-written in `amp-dsp` crate | Small, testable, no audio/GUI deps. |
 | Params | `Arc<Params>` of `AtomicU32` (f32 bits) | Real-time safe; GUI writes, audio reads. |

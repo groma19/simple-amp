@@ -36,7 +36,7 @@ impl Default for Settings {
             input_device: None,
             output_device: None,
             input_channel: 0,
-            buffer: 128,
+            buffer: 32,
         }
     }
 }
