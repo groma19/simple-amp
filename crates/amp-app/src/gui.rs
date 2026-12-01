@@ -74,41 +74,61 @@ impl AmpApp {
     }
 
     fn switches(&mut self, ui: &mut Ui) {
-        let p = &self.params;
+        let p = self.params.clone();
+        let mut dirty = false;
         ui.horizontal(|ui| {
-            let mut clean = !p.drive();
-            if toggle(ui, &mut clean, "CLEAN", "Clean channel (C toggles channels)") {
-                p.set_drive(false);
-                self.last_save = Instant::now() - Duration::from_secs(9);
-            }
-            let mut drive = p.drive();
-            if toggle(ui, &mut drive, "DRIVE", "Distortion channel (C toggles channels)") {
-                p.set_drive(true);
-                self.last_save = Instant::now() - Duration::from_secs(9);
-            }
-            ui.add_space(12.0);
-            let mut cab = p.cab();
-            if toggle(ui, &mut cab, "CAB SIM", "Speaker cabinet simulation (turn off if you use a real amp/cab)") {
-                p.set_cab(cab);
-                self.last_save = Instant::now() - Duration::from_secs(9);
-            }
-            let mut reverb = p.reverb();
-            if toggle(ui, &mut reverb, "REVERB", "Room reverb (R)") {
-                p.set_reverb(reverb);
-                self.last_save = Instant::now() - Duration::from_secs(9);
-            }
-            let mut bypass = p.bypass();
-            if toggle(ui, &mut bypass, "BYPASS", "Clean DI signal (Space)") {
-                p.set_bypass(bypass);
-            }
-            ui.add_space(12.0);
-            let gate_on = map::gate_threshold_db(p.gate.get()).is_some();
-            if gate_on {
-                let open = p.gate_open.get() > 0.5;
-                let (txt, col) = if open { ("gate open", Color32::from_rgb(0x6C, 0xC0, 0x6C)) } else { ("gate closed", Color32::from_gray(110)) };
-                ui.label(RichText::new(txt).color(col).small());
-            }
+            group(ui, "CHANNEL", |ui| {
+                // Two halves of one selector, so no gap between them.
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let mut clean = !p.drive();
+                if toggle(ui, &mut clean, "CLEAN", "Clean channel (C toggles channels)") {
+                    p.set_drive(false);
+                    dirty = true;
+                }
+                let mut drive = p.drive();
+                if toggle(ui, &mut drive, "DRIVE", "Distortion channel (C toggles channels)") {
+                    p.set_drive(true);
+                    dirty = true;
+                }
+            });
+            ui.add_space(18.0);
+            group(ui, "EFFECTS", |ui| {
+                // Signal-chain order: cab, then reverb.
+                let mut cab = p.cab();
+                if toggle(ui, &mut cab, "CAB SIM", "Speaker cabinet simulation (turn off if you use a real amp/cab)") {
+                    p.set_cab(cab);
+                    dirty = true;
+                }
+                let mut reverb = p.reverb();
+                if toggle(ui, &mut reverb, "REVERB", "Room reverb (R)") {
+                    p.set_reverb(reverb);
+                    dirty = true;
+                }
+            });
+            // Bypass overrides everything, so it sits apart at the right edge.
+            ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                // Blank caption keeps the button on the same baseline as the other groups.
+                ui.label(RichText::new(" ").size(10.0));
+                // Row exactly one button tall and centered, so button text sits like the others.
+                let row = vec2(ui.available_width(), TOGGLE_H);
+                ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let mut bypass = p.bypass();
+                    if toggle(ui, &mut bypass, "BYPASS", "Clean DI signal (Space)") {
+                        p.set_bypass(bypass);
+                    }
+                    if map::gate_threshold_db(p.gate.get()).is_some() {
+                        ui.add_space(8.0);
+                        let open = p.gate_open.get() > 0.5;
+                        let (txt, col) = if open { ("gate open", Color32::from_rgb(0x6C, 0xC0, 0x6C)) } else { ("gate closed", Color32::from_gray(110)) };
+                        ui.label(RichText::new(txt).color(col).small());
+                    }
+                });
+            });
         });
+        if dirty {
+            self.last_save = Instant::now() - Duration::from_secs(9);
+        }
     }
 
     fn meters(&mut self, ui: &mut Ui) {
@@ -215,9 +235,20 @@ impl eframe::App for AmpApp {
     }
 }
 
+const TOGGLE_H: f32 = 24.0;
+
+/// A small captioned cluster of switches.
+fn group(ui: &mut Ui, caption: &str, add: impl FnOnce(&mut Ui)) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.label(RichText::new(caption).size(10.0).color(Color32::from_gray(120)));
+        ui.horizontal(add);
+    });
+}
+
 fn toggle(ui: &mut Ui, on: &mut bool, label: &str, hint: &str) -> bool {
     let text = RichText::new(label).small().strong().color(if *on { Color32::BLACK } else { Color32::from_gray(170) });
-    let btn = egui::Button::new(text).fill(if *on { ACCENT } else { Color32::from_gray(40) }).min_size(vec2(78.0, 24.0));
+    let btn = egui::Button::new(text).fill(if *on { ACCENT } else { Color32::from_gray(40) }).min_size(vec2(78.0, TOGGLE_H));
     let resp = ui.add(btn).on_hover_text(hint);
     if resp.clicked() {
         *on = !*on;
