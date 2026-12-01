@@ -1,4 +1,4 @@
-# Guitar Amp — Architecture
+# Simple Amp — Architecture
 
 A simple, low-latency guitar amp simulator in Rust. Five controls: **Gain, Bass, Middle,
 Treble, Volume** — plus Clean/Drive channels, reverb, a noise gate, cabinet-sim toggle and bypass.

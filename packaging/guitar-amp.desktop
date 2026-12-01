@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Guitar Amp
+Name=Simple Amp
 Comment=Simple guitar amp for the Scarlett 2i2
 Exec=guitar-amp
 Icon=audio-input-line

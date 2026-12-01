@@ -1,9 +1,9 @@
-# Guitar Amp
+# Simple Amp
 
 A simple, low-latency guitar amp simulator for Linux, written in Rust.
 Plug in your guitar, open the app, play.
 
-![Guitar Amp screenshot](docs/screenshot.png)
+![Simple Amp screenshot](docs/screenshot.png)
 
 - **Five knobs:** Gain, Bass, Middle, Treble, Volume. Also **Clean / Drive channels**, reverb,
   a noise gate, a cab-sim switch and bypass.
@@ -83,7 +83,7 @@ sed "s|^Exec=guitar-amp|Exec=$HOME/.cargo/bin/guitar-amp|" packaging/guitar-amp.
 kbuildsycoca6 2>/dev/null || update-desktop-database ~/.local/share/applications
 ```
 
-"Guitar Amp" now appears in your application menu. You can also run `guitar-amp` from a terminal
+"Simple Amp" now appears in your application menu. You can also run `guitar-amp` from a terminal
 if `~/.cargo/bin` is on your `PATH`.
 
 ## First-time setup
