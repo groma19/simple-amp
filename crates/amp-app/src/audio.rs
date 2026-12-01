@@ -96,9 +96,15 @@ fn find_device(host: &Host, wanted: Option<&str>, input: bool) -> Result<Device>
     let name_has = |d: &Device, s: &str| device_name(d).to_lowercase().contains(&s.to_lowercase());
 
     if let Some(w) = wanted {
-        return devices
-            .into_iter()
-            .find(|d| name_has(d, w))
+        let mut matches: Vec<&Device> = devices.iter().filter(|d| name_has(d, w)).collect();
+        if input {
+            // Rank: real capture devices before output monitors, then "Input 1" (the guitar
+            // input on most interfaces) before other inputs.
+            matches.sort_by_key(|d| (d.default_output_config().is_ok(), !name_has(d, "input 1")));
+        }
+        return matches
+            .first()
+            .map(|d| (*d).clone())
             .ok_or_else(|| anyhow!("no {} device matching {w:?} (try --list-devices)", dir(input)));
     }
 

@@ -30,6 +30,42 @@ Any audio interface PipeWire can see will work (see [Other interfaces](#other-in
 | Debian / Ubuntu | `sudo apt install libpipewire-0.3-dev libspa-0.2-dev libasound2-dev clang pkg-config` |
 | Fedora | `sudo dnf install pipewire-devel alsa-lib-devel clang pkgconf-pkg-config` |
 
+## Tested on
+
+| | |
+|---|---|
+| OS | CachyOS (Arch-based), kernel 7.3 (`PREEMPT_DYNAMIC`, not a dedicated RT kernel) |
+| Desktop | KDE Plasma 6.8, Wayland |
+| Audio | PipeWire 1.6.12 + WirePlumber 0.5.19 (no JACK server, no `pipewire-jack` needed) |
+| Interface | Focusrite Scarlett 2i2 3rd gen (USB `1235:8210`), card profile **HiFi**, 48 kHz |
+| CPU | AMD Ryzen 7 7700 (the amp uses ~1% of one core at a 32-frame buffer) |
+| Rust | 1.100 |
+
+At a 32-frame buffer this setup runs without dropouts, with about 1.8 ms of latency inside the
+app (plus the interface's own converter and USB delay).
+
+Other distros with PipeWire should work the same. If your setup differs, a bigger buffer
+(`--buffer 64` or `128`) is the first thing to try.
+
+### Scarlett card profile
+
+The app looks for a device named "… Input 1 …". PipeWire only creates that device when the
+Scarlett uses the **HiFi** profile, which is the default on recent PipeWire/WirePlumber. Check
+yours:
+
+```sh
+pactl list cards | grep -A40 Scarlett | grep "Active Profile"
+```
+
+If it says `pro-audio` or `analog-stereo`, either switch it to HiFi (KDE: *System Settings →
+Sound → Profile*; GNOME: *pavucontrol → Configuration*), or keep the profile and pick the input
+by hand. In that case both inputs come in as one 2-channel device, and Input 1 is channel 0:
+
+```sh
+guitar-amp --list-devices
+guitar-amp -i "Scarlett" --channel 0
+```
+
 ## Build and run
 
 ```sh
