@@ -1,7 +1,7 @@
 # Simple Amp — Architecture
 
 A simple, low-latency guitar amp simulator in Rust. Five controls: **Gain, Bass, Middle,
-Treble, Volume** — plus Clean/Drive channels, reverb, a noise gate, cabinet-sim toggle, bypass, a tuner and a recorder.
+Treble, Volume** — plus Clean/Distortion channels, reverb, a noise gate, cabinet-sim toggle, bypass, a tuner and a recorder.
 
 Target hardware: Focusrite Scarlett 2i2 (3rd gen), electric guitar on input 1 (INST mode),
 Linux + PipeWire.

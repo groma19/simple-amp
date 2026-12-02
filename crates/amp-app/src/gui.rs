@@ -90,7 +90,7 @@ impl AmpApp {
                     dirty = true;
                 }
                 let mut drive = p.drive();
-                if toggle(ui, &mut drive, "DRIVE", "Distortion channel (C toggles channels)") {
+                if toggle(ui, &mut drive, "DISTORTION", "Distortion channel (C toggles channels)") {
                     p.set_drive(true);
                     dirty = true;
                 }
