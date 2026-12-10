@@ -42,7 +42,7 @@ Linux + PipeWire.
 | Params | `Arc<Params>` of `AtomicU32` (f32 bits) | Real-time safe; GUI writes, audio reads. |
 | GUI | `eframe`/`egui` with custom knob widget | Amp-like, simple. |
 | Offline mode | `hound` WAV in → WAV out | Test DSP without a guitar; regression checks. |
-| Settings | `serde` + `toml` in `~/.config/guitar-amp/settings.toml` | Open amp → last sound is back. |
+| Settings | `serde` + `toml` in `~/.config/simple-amp/settings.toml` | Open amp → last sound is back. |
 
 Real-time rules in callbacks: **no allocation, no locks, no I/O, no panics**.
 
@@ -91,13 +91,13 @@ block only when their control moved.
 ## Layout
 
 ```
-guitar-amp/
+simple-amp/
 ├── Cargo.toml               # workspace
 ├── crates/
 │   ├── amp-dsp/             # pure DSP library + tests
 │   │   └── src/{lib, params, biquad, onepole, smoother, oversample,
 │   │            drive, gate, tonestack, cab}.rs
-│   └── amp-app/             # binary `guitar-amp`
+│   └── amp-app/             # binary `simple-amp`
 │       └── src/{main, audio, gui, knob, settings, offline}.rs
 ```
 

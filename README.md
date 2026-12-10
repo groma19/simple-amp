@@ -62,8 +62,8 @@ Sound → Profile*; GNOME: *pavucontrol → Configuration*), or keep the profile
 by hand. In that case both inputs come in as one 2-channel device, and Input 1 is channel 0:
 
 ```sh
-guitar-amp --list-devices
-guitar-amp -i "Scarlett" --channel 0
+simple-amp --list-devices
+simple-amp -i "Scarlett" --channel 0
 ```
 
 ## Build and run
@@ -78,12 +78,12 @@ cargo run --release
 
 ```sh
 cargo install --path crates/amp-app
-sed "s|^Exec=guitar-amp|Exec=$HOME/.cargo/bin/guitar-amp|" packaging/guitar-amp.desktop \
-  > ~/.local/share/applications/guitar-amp.desktop
+sed "s|^Exec=simple-amp|Exec=$HOME/.cargo/bin/simple-amp|" packaging/simple-amp.desktop \
+  > ~/.local/share/applications/simple-amp.desktop
 kbuildsycoca6 2>/dev/null || update-desktop-database ~/.local/share/applications
 ```
 
-"Simple Amp" now appears in your application menu. You can also run `guitar-amp` from a terminal
+"Simple Amp" now appears in your application menu. You can also run `simple-amp` from a terminal
 if `~/.cargo/bin` is on your `PATH`.
 
 ## First-time setup
@@ -115,17 +115,17 @@ if `~/.cargo/bin` is on your `PATH`.
 **Knobs:** drag up/down or scroll to turn. Hold **Shift** for fine control and
 **double-click** to reset.
 
-Settings are saved to `~/.config/guitar-amp/settings.toml`.
+Settings are saved to `~/.config/simple-amp/settings.toml`.
 
 ## Command-line options
 
 ```
-guitar-amp --list-devices            # show audio devices
-guitar-amp --buffer 64               # buffer size in frames (default 32); raise it if you hear crackles
-guitar-amp -i "Input 2" -o "Speakers"  # choose devices by part of their name
-guitar-amp --channel 1               # use channel 2 of a multi-channel input device
-guitar-amp --headless                # no window, prints levels every 2 s (Ctrl+C to quit)
-guitar-amp --offline di.wav out.wav  # process a recorded DI track with the saved settings
+simple-amp --list-devices            # show audio devices
+simple-amp --buffer 64               # buffer size in frames (default 32); raise it if you hear crackles
+simple-amp -i "Input 2" -o "Speakers"  # choose devices by part of their name
+simple-amp --channel 1               # use channel 2 of a multi-channel input device
+simple-amp --headless                # no window, prints levels every 2 s (Ctrl+C to quit)
+simple-amp --offline di.wav out.wav  # process a recorded DI track with the saved settings
 ```
 
 Options given on the command line (devices, channel, buffer) are remembered the next time you
@@ -135,10 +135,10 @@ close the window normally.
 
 Without options, the app picks the Scarlett's "Input 1" and its outputs. If no Scarlett is
 connected, it uses the system default input and output. For any other interface, run
-`guitar-amp --list-devices`, then pass part of the device names:
+`simple-amp --list-devices`, then pass part of the device names:
 
 ```sh
-guitar-amp -i "Komplete Audio" -o "Komplete Audio"
+simple-amp -i "Komplete Audio" -o "Komplete Audio"
 ```
 
 ## Troubleshooting
@@ -162,7 +162,7 @@ cargo clippy --all-targets
 ```
 crates/
 ├── amp-dsp/   # pure DSP library: no audio or GUI dependencies, real-time safe
-└── amp-app/   # the `guitar-amp` binary: PipeWire audio (cpal), egui GUI, settings
+└── amp-app/   # the `simple-amp` binary: PipeWire audio (cpal), egui GUI, settings
 ```
 
 [ARCHITECTURE.md](ARCHITECTURE.md) describes the signal chain and design decisions.

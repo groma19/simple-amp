@@ -1,4 +1,4 @@
-//! Guitar amp DSP. Pure Rust, no I/O, real-time safe: `Amp::process` never allocates or locks.
+//! Simple Amp DSP. Pure Rust, no I/O, real-time safe: `Amp::process` never allocates or locks.
 
 pub mod biquad;
 pub mod drive;

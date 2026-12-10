@@ -2,7 +2,7 @@
 Type=Application
 Name=Simple Amp
 Comment=Simple guitar amp for the Scarlett 2i2
-Exec=guitar-amp
+Exec=simple-amp
 Icon=audio-input-line
 Terminal=false
 Categories=AudioVideo;Audio;Music;

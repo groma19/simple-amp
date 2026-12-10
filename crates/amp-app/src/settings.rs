@@ -56,11 +56,19 @@ impl Default for Settings {
 
 impl Settings {
     pub fn path() -> Option<PathBuf> {
+        dirs::config_dir().map(|d| d.join("simple-amp").join("settings.toml"))
+    }
+
+    /// Where settings lived before the app was renamed to Simple Amp.
+    fn legacy_path() -> Option<PathBuf> {
         dirs::config_dir().map(|d| d.join("guitar-amp").join("settings.toml"))
     }
 
     pub fn load() -> Self {
-        let Some(path) = Self::path() else { return Self::default() };
+        // Fall back to the old location; the next save writes the new one.
+        let Some(path) = Self::path().filter(|p| p.exists()).or_else(Self::legacy_path) else {
+            return Self::default();
+        };
         match std::fs::read_to_string(&path) {
             Ok(s) => toml::from_str(&s).unwrap_or_else(|e| {
                 eprintln!("ignoring invalid {}: {e}", path.display());

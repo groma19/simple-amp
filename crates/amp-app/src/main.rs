@@ -1,4 +1,4 @@
-//! guitar-amp: plug in, open, play.
+//! simple-amp: plug in, open, play.
 
 mod audio;
 mod gui;
@@ -18,7 +18,7 @@ use clap::Parser;
 use settings::Settings;
 
 #[derive(Parser, Debug)]
-#[command(version, about = "A simple guitar amp. Plug into the Scarlett's input 1 (INST on) and play.")]
+#[command(version, about = "Simple Amp: a guitar amp simulator. Plug into the Scarlett's input 1 (INST on) and play.")]
 struct Cli {
     /// List audio devices and exit.
     #[arg(long)]
@@ -122,7 +122,7 @@ fn main() -> Result<()> {
     };
     let engine = engine.map_err(|e| format!("{e:#}"));
     eframe::run_native(
-        "guitar-amp",
+        "simple-amp",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_visuals(eframe::egui::Visuals::dark());
