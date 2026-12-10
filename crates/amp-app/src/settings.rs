@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use amp_dsp::params::Params;
+use amp_dsp::params::{Params, TimeSig};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -47,7 +47,7 @@ impl Default for Settings {
             cab: p.cab(),
             reverb: p.reverb(),
             bpm: p.bpm(),
-            time_signature: p.time_sig().to_owned(),
+            time_signature: p.time_sig().to_string(),
             input_device: None,
             output_device: None,
             input_channel: 0,
@@ -104,7 +104,9 @@ impl Settings {
         p.set_cab(self.cab);
         p.set_reverb(self.reverb);
         p.set_bpm(self.bpm);
-        p.set_time_sig(&self.time_signature);
+        if let Some(sig) = TimeSig::parse(&self.time_signature) {
+            p.set_time_sig(sig);
+        }
     }
 
     pub fn capture_from(&mut self, p: &Params) {
@@ -119,6 +121,6 @@ impl Settings {
         self.cab = p.cab();
         self.reverb = p.reverb();
         self.bpm = p.bpm();
-        self.time_signature = p.time_sig().to_owned();
+        self.time_signature = p.time_sig().to_string();
     }
 }

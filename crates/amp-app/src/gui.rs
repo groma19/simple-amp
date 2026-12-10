@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use amp_dsp::params::{BPM_MAX, BPM_MIN, Params, TIME_SIGS, map};
+use amp_dsp::params::{BPM_MAX, BPM_MIN, Params, TimeSig, map};
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Frame, Margin, RichText, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::audio::AudioEngine;
@@ -22,6 +22,8 @@ pub struct AmpApp {
     in_meter: Meter,
     out_meter: Meter,
     tuner: Tuner,
+    /// What's typed in the custom time signature box.
+    sig_text: String,
     last_save: Instant,
 }
 
@@ -30,6 +32,7 @@ impl AmpApp {
         let rate = engine.as_ref().map_or(48_000.0, |e| e.sample_rate as f32);
         Self {
             tuner: Tuner::new(rate),
+            sig_text: String::new(),
             params,
             engine,
             settings,
@@ -229,13 +232,7 @@ impl AmpApp {
 
             ui.add_enabled_ui(!recording && !counting, |ui| {
                 ui.spacing_mut().interact_size.y = TOGGLE_H;
-                egui::ComboBox::from_id_salt("time_sig").width(58.0).selected_text(old_sig).show_ui(ui, |ui| {
-                    for (name, _) in TIME_SIGS {
-                        if ui.selectable_label(name == old_sig, name).clicked() {
-                            p.set_time_sig(name);
-                        }
-                    }
-                });
+                time_sig_menu(ui, &p, &mut self.sig_text);
             })
             .response
             .on_hover_text("Time signature for the count-in and the metronome");
@@ -430,6 +427,56 @@ impl eframe::App for AmpApp {
 
 const TOGGLE_H: f32 = 24.0;
 const REC_RED: Color32 = Color32::from_rgb(0xE0, 0x30, 0x20);
+
+/// Time signatures offered as buttons; any other can be typed.
+const TIME_SIGS: [&str; 12] = ["2/4", "3/4", "4/4", "5/4", "6/4", "7/4", "3/8", "5/8", "6/8", "7/8", "9/8", "12/8"];
+
+/// Time signature drop-down: common ones plus a box to type your own.
+fn time_sig_menu(ui: &mut Ui, params: &Params, text: &mut String) {
+    let current = params.time_sig();
+    egui::ComboBox::from_id_salt("time_sig")
+        .width(66.0)
+        .selected_text(current.to_string())
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show_ui(ui, |ui| {
+            let mut picked = None;
+            egui::Grid::new("time_sigs").num_columns(4).min_col_width(40.0).show(ui, |ui| {
+                for (n, sig) in TIME_SIGS.iter().filter_map(|s| TimeSig::parse(s)).enumerate() {
+                    if ui.selectable_label(sig == current, sig.to_string()).clicked() {
+                        picked = Some(sig);
+                    }
+                    if n % 4 == 3 {
+                        ui.end_row();
+                    }
+                }
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                let typed = TimeSig::parse(text);
+                let bad = typed.is_none() && !text.trim().is_empty();
+                let mut edit = egui::TextEdit::singleline(text).hint_text("e.g. 11/8").char_limit(7).desired_width(84.0);
+                if bad {
+                    edit = edit.text_color(Color32::from_rgb(0xE0, 0x60, 0x50));
+                }
+                let resp = ui.add(edit).on_hover_text("Your own: 1–32 beats over 1, 2, 4, 8, 16 or 32");
+                let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                // Re-parse: the box may have changed this frame.
+                let typed = TimeSig::parse(text);
+                let set = ui.add_enabled(typed.is_some(), egui::Button::new("Set")).clicked();
+                if enter && typed.is_none() {
+                    resp.request_focus(); // Invalid: stay here to fix it.
+                }
+                if enter || set {
+                    picked = picked.or(typed);
+                }
+            });
+            if let Some(sig) = picked {
+                params.set_time_sig(sig);
+                text.clear();
+                ui.close();
+            }
+        });
+}
 
 /// A small captioned cluster of switches.
 fn group(ui: &mut Ui, caption: &str, add: impl FnOnce(&mut Ui)) {

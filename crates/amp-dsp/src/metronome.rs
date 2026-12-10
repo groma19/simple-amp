@@ -55,7 +55,7 @@ impl Metronome {
     /// index of the sample where that bar ends: the downbeat on which recording starts.
     pub fn mix_into(&mut self, buf: &mut [f32], count_in: bool) -> Option<usize> {
         let on = self.params.metronome();
-        let beats = self.params.beats_per_bar();
+        let beats = self.params.time_sig().beats();
         let count_starts = count_in && !self.counting;
         if count_starts || (on && !self.running) {
             self.beat = 1.0; // First click right away, on beat 1.
@@ -114,6 +114,7 @@ impl Metronome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::params::TimeSig;
 
     const FS: usize = 48_000;
 
@@ -192,9 +193,11 @@ mod tests {
 
     #[test]
     fn count_in_lasts_one_bar() {
-        for (name, beats) in crate::params::TIME_SIGS {
+        for name in ["1/4", "4/4", "7/8", "13/16", "32/32"] {
+            let sig = TimeSig::parse(name).unwrap();
+            let beats = sig.beats();
             let p = Arc::new(Params::default());
-            p.set_time_sig(name);
+            p.set_time_sig(sig);
             let mut m = Metronome::new(FS as f32, p.clone());
             let (audio, at) = count_in(&mut m);
             assert_eq!(onsets(&audio).len(), beats as usize, "{name}");
@@ -225,7 +228,7 @@ mod tests {
     #[test]
     fn first_beat_of_each_bar_is_accented() {
         let p = Arc::new(Params::default());
-        p.set_time_sig("3/4");
+        p.set_time_sig(TimeSig::parse("3/4").unwrap());
         p.set_metronome(true);
         let mut m = Metronome::new(FS as f32, p);
         for beat in 0..9 {

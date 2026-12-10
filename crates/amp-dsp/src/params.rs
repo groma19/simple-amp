@@ -35,9 +35,44 @@ pub const KNOB_MAX: f32 = 10.0;
 pub const BPM_MIN: u32 = 30;
 pub const BPM_MAX: u32 = 300;
 
-/// Selectable time signatures: name and beats (clicks) per bar.
-pub const TIME_SIGS: [(&str, u32); 6] = [("2/4", 2), ("3/4", 3), ("4/4", 4), ("5/4", 5), ("6/8", 6), ("7/8", 7)];
-const DEFAULT_TIME_SIG: u32 = 2;
+/// A time signature: `beats` per bar (each one a click), each lasting a 1/`unit` note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimeSig {
+    beats: u32,
+    unit: u32,
+}
+
+impl TimeSig {
+    pub const MAX_BEATS: u32 = 32;
+    const UNITS: [u32; 6] = [1, 2, 4, 8, 16, 32];
+    const COMMON: Self = Self { beats: 4, unit: 4 };
+
+    /// `None` unless beats is 1–32 and the unit is a power of two up to 32.
+    pub fn new(beats: u32, unit: u32) -> Option<Self> {
+        ((1..=Self::MAX_BEATS).contains(&beats) && Self::UNITS.contains(&unit)).then_some(Self { beats, unit })
+    }
+    /// Parse "7/8". Spaces are fine.
+    pub fn parse(s: &str) -> Option<Self> {
+        let (beats, unit) = s.split_once('/')?;
+        Self::new(beats.trim().parse().ok()?, unit.trim().parse().ok()?)
+    }
+    pub fn beats(self) -> u32 {
+        self.beats
+    }
+    /// Both halves in one word, so the audio thread never sees a mix of old and new.
+    const fn pack(self) -> u32 {
+        self.beats << 16 | self.unit
+    }
+    fn unpack(v: u32) -> Self {
+        Self { beats: v >> 16, unit: v & 0xFFFF }
+    }
+}
+
+impl std::fmt::Display for TimeSig {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}/{}", self.beats, self.unit)
+    }
+}
 
 /// Amp controls (written by the GUI) and meters (written by the audio thread).
 #[derive(Debug)]
@@ -63,7 +98,7 @@ pub struct Params {
     pub metronome: AtomicBool,
     /// Metronome tempo; set through `set_bpm`, which keeps it in range.
     bpm: AtomicU32,
-    /// Index into `TIME_SIGS`; set through `set_time_sig`.
+    /// A packed `TimeSig`; set through `set_time_sig`.
     time_sig: AtomicU32,
     /// Recording count-in: beats left, including the current one (written by the audio thread).
     pub count_in: AtomicU32,
@@ -93,7 +128,7 @@ impl Default for Params {
             mute: AtomicBool::new(false),
             metronome: AtomicBool::new(false),
             bpm: AtomicU32::new(120),
-            time_sig: AtomicU32::new(DEFAULT_TIME_SIG),
+            time_sig: AtomicU32::new(TimeSig::COMMON.pack()),
             count_in: AtomicU32::new(0),
             in_peak: AtomicF32::new(0.0),
             out_peak: AtomicF32::new(0.0),
@@ -144,20 +179,11 @@ impl Params {
     pub fn set_bpm(&self, v: u32) {
         self.bpm.store(v.clamp(BPM_MIN, BPM_MAX), Ordering::Relaxed)
     }
-    fn time_sig_entry(&self) -> (&'static str, u32) {
-        TIME_SIGS[self.time_sig.load(Ordering::Relaxed) as usize]
+    pub fn time_sig(&self) -> TimeSig {
+        TimeSig::unpack(self.time_sig.load(Ordering::Relaxed))
     }
-    pub fn time_sig(&self) -> &'static str {
-        self.time_sig_entry().0
-    }
-    /// Select a time signature by name; unknown names are ignored.
-    pub fn set_time_sig(&self, name: &str) {
-        if let Some(i) = TIME_SIGS.iter().position(|(n, _)| *n == name) {
-            self.time_sig.store(i as u32, Ordering::Relaxed);
-        }
-    }
-    pub fn beats_per_bar(&self) -> u32 {
-        self.time_sig_entry().1
+    pub fn set_time_sig(&self, v: TimeSig) {
+        self.time_sig.store(v.pack(), Ordering::Relaxed)
     }
     pub fn bypass(&self) -> bool {
         self.bypass.load(Ordering::Relaxed)
@@ -206,5 +232,22 @@ pub mod map {
     pub fn gate_threshold_db(k: f32) -> Option<f32> {
         let n = norm(k);
         if n < 0.05 { None } else { Some(-80.0 + 45.0 * (n - 0.1).max(0.0) / 0.9) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn time_signatures_parse() {
+        for (text, want) in [("4/4", "4/4"), (" 11 / 8 ", "11/8"), ("1/1", "1/1"), ("32/32", "32/32")] {
+            let sig = TimeSig::parse(text).unwrap();
+            assert_eq!(sig.to_string(), want);
+            assert_eq!(TimeSig::unpack(sig.pack()), sig);
+        }
+        for bad in ["", "4", "/", "4/", "/4", "0/4", "33/4", "4/0", "4/3", "4/64", "-3/4", "a/b", "3/4/4", "3.5/4"] {
+            assert_eq!(TimeSig::parse(bad), None, "{bad:?}");
+        }
     }
 }
