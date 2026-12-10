@@ -1,7 +1,9 @@
 //! The amp's front panel.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use amp_dsp::params::{BPM_MAX, BPM_MIN, Params, TimeSig, map};
@@ -24,6 +26,8 @@ pub struct AmpApp {
     tuner: Tuner,
     /// What's typed in the custom time signature box.
     sig_text: String,
+    /// Open folder picker; delivers the chosen folder, or `None` if cancelled.
+    folder_dialog: Option<Receiver<Option<PathBuf>>>,
     last_save: Instant,
 }
 
@@ -33,6 +37,7 @@ impl AmpApp {
         Self {
             tuner: Tuner::new(rate),
             sig_text: String::new(),
+            folder_dialog: None,
             params,
             engine,
             settings,
@@ -163,6 +168,31 @@ impl AmpApp {
         }
     }
 
+    /// Apply the recordings folder once the picker closes.
+    fn poll_folder_dialog(&mut self) {
+        let Some(rx) = &self.folder_dialog else { return };
+        let picked = match rx.try_recv() {
+            Ok(p) => p,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => None,
+        };
+        self.folder_dialog = None;
+        let (Some(dir), Ok(engine)) = (picked, &mut self.engine) else { return };
+        // The settings file is text, so it can't hold a path that isn't.
+        if dir.to_str().is_none() {
+            *engine.recorder.shared.error.lock().unwrap() = Some("that folder's name isn't valid text".into());
+            return;
+        }
+        engine.recorder.set_dir(dir.clone());
+        // Let the message line show the new folder.
+        *engine.recorder.shared.error.lock().unwrap() = None;
+        if !engine.recorder.is_recording() && !engine.recorder.is_counting_in() {
+            engine.recorder.last_take = None;
+        }
+        self.settings.record_dir = Some(dir);
+        self.save();
+    }
+
     fn metronome_row(&mut self, ui: &mut Ui) {
         let p = self.params.clone();
         let old_bpm = p.bpm();
@@ -268,18 +298,30 @@ impl AmpApp {
                 let verb = if recording { "Recording" } else { "Saved" };
                 (format!("{verb} {} + {di}", name(take)), Color32::from_gray(140))
             } else {
-                ("Records the amp sound and a clean DI track".to_owned(), Color32::from_gray(110))
+                (format!("Saves to {}", short_path(rec.dir())), Color32::from_gray(110))
             };
-            ui.label(RichText::new(msg).small().color(color));
-
+            // Buttons first, so a long message is cut short instead of pushing them out.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let btn = egui::Button::new(RichText::new("OPEN FOLDER").small().strong().color(Color32::from_gray(170)))
-                    .fill(Color32::from_gray(40))
-                    .min_size(vec2(78.0, TOGGLE_H));
-                if ui.add(btn).on_hover_text(rec.dir().display().to_string()).clicked() {
+                let button = |label: &str, width: f32| {
+                    egui::Button::new(RichText::new(label).small().strong().color(Color32::from_gray(170)))
+                        .fill(Color32::from_gray(40))
+                        .min_size(vec2(width, TOGGLE_H))
+                };
+                let open = ui.add(button("OPEN FOLDER", 78.0)).on_hover_text(rec.dir().display().to_string());
+                if open.clicked() {
                     let _ = std::fs::create_dir_all(rec.dir());
                     let _ = std::process::Command::new("xdg-open").arg(rec.dir()).spawn();
                 }
+                let can_change = !recording && !counting && self.folder_dialog.is_none();
+                let change = ui
+                    .add_enabled(can_change, button("CHANGE", 60.0))
+                    .on_hover_text("Choose where recordings are saved");
+                if change.clicked() {
+                    self.folder_dialog = Some(pick_folder(rec.dir().to_owned()));
+                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(RichText::new(msg).small().color(color)).truncate());
+                });
             });
         });
         if toggle_rec {
@@ -342,6 +384,7 @@ impl AmpApp {
 impl eframe::App for AmpApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.poll_folder_dialog();
         // Shortcut keys, except while typing a tempo.
         let typing = ctx.egui_wants_keyboard_input();
         // Auto-repeat doesn't count, or holding Enter would start and cancel takes over and over.
@@ -427,6 +470,26 @@ impl eframe::App for AmpApp {
 
 const TOGGLE_H: f32 = 24.0;
 const REC_RED: Color32 = Color32::from_rgb(0xE0, 0x30, 0x20);
+
+/// Show the desktop's folder picker, on its own thread so the window keeps running.
+fn pick_folder(start: PathBuf) -> Receiver<Option<PathBuf>> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        // The folder may not exist before the first take; the picker needs one that does.
+        let start = start.ancestors().find(|p| p.is_dir()).unwrap_or(Path::new("/")).to_owned();
+        let picked = rfd::FileDialog::new().set_title("Save recordings in").set_directory(start).pick_folder();
+        let _ = tx.send(picked);
+    });
+    rx
+}
+
+/// The path with the home directory shortened to `~`.
+fn short_path(path: &Path) -> String {
+    match dirs::home_dir().and_then(|h| path.strip_prefix(h).ok().map(|p| p.to_owned())) {
+        Some(rest) => Path::new("~").join(rest).display().to_string(),
+        None => path.display().to_string(),
+    }
+}
 
 /// Time signatures offered as buttons; any other can be typed.
 const TIME_SIGS: [&str; 12] = ["2/4", "3/4", "4/4", "5/4", "6/4", "7/4", "3/8", "5/8", "6/8", "7/8", "9/8", "12/8"];

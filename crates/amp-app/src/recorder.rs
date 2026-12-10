@@ -110,6 +110,11 @@ impl Recorder {
         &self.dir
     }
 
+    /// Where the next takes go. A take in progress stays where it is.
+    pub fn set_dir(&mut self, dir: PathBuf) {
+        self.dir = dir;
+    }
+
     pub fn is_recording(&self) -> bool {
         self.shared.state.load(Ordering::Acquire) == ARMED
     }
