@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use amp_dsp::params::{Params, map};
+use amp_dsp::params::{BPM_MAX, BPM_MIN, Params, map};
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Frame, Margin, RichText, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::audio::AudioEngine;
@@ -135,6 +135,54 @@ impl AmpApp {
         }
     }
 
+    fn metronome_panel(&mut self, ui: &mut Ui) {
+        let p = self.params.clone();
+        let old_bpm = p.bpm();
+        let mut bpm = old_bpm;
+        Frame::NONE
+            .fill(PANEL)
+            .stroke(Stroke::new(1.0, Color32::from_gray(55)))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::symmetric(22, 10))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(vec2(84.0, 30.0), egui::Sense::hover());
+                    ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, "METRONOME", FontId::proportional(10.0), Color32::from_gray(120));
+
+                    let mut on = p.metronome();
+                    let label = if on { "ON" } else { "OFF" };
+                    if toggle(ui, &mut on, label, "Metronome on/off (M). The click is not recorded.") {
+                        p.set_metronome(on);
+                    }
+
+                    ui.add_space(8.0);
+                    let step = |ui: &mut Ui, label: &str, hint: &str| {
+                        let text = RichText::new(label).strong().color(Color32::from_gray(170));
+                        let btn = egui::Button::new(text).fill(Color32::from_gray(40)).min_size(vec2(28.0, TOGGLE_H));
+                        ui.add(btn).on_hover_text(hint).clicked()
+                    };
+                    if step(ui, "−", "1 BPM slower") {
+                        bpm -= 1;
+                    }
+                    ui.scope(|ui| {
+                        ui.style_mut().override_font_id = Some(FontId::monospace(18.0));
+                        let value = egui::DragValue::new(&mut bpm).range(BPM_MIN..=BPM_MAX).speed(0.5);
+                        ui.add_sized(vec2(56.0, TOGGLE_H), value).on_hover_text("Drag to change, or click and type");
+                    });
+                    if step(ui, "+", "1 BPM faster") {
+                        bpm += 1;
+                    }
+                    ui.label(RichText::new("BPM").small().color(Color32::from_gray(140)));
+                    // Take the full width, like the other panels.
+                    ui.add_space(ui.available_width());
+                });
+            });
+        if bpm != old_bpm {
+            p.set_bpm(bpm);
+            self.last_save = Instant::now() - Duration::from_secs(9);
+        }
+    }
+
     fn recorder_panel(&mut self, ui: &mut Ui) {
         Frame::NONE
             .fill(PANEL)
@@ -260,20 +308,26 @@ impl AmpApp {
 impl eframe::App for AmpApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
+        // Shortcut keys, except while typing a tempo.
+        let typing = ctx.egui_wants_keyboard_input();
+        let pressed = |key| !typing && ctx.input(|i| i.key_pressed(key));
+        if pressed(egui::Key::M) {
+            self.params.set_metronome(!self.params.metronome());
+        }
+        if pressed(egui::Key::Space) {
             self.params.set_bypass(!self.params.bypass());
         }
-        if ctx.input(|i| i.key_pressed(egui::Key::T)) {
+        if pressed(egui::Key::T) {
             self.params.set_mute(!self.params.mute());
         }
         if let Ok(e) = &mut self.engine {
             self.tuner.update(&mut e.tuner_rx);
         }
-        if ctx.input(|i| i.key_pressed(egui::Key::R)) {
+        if pressed(egui::Key::R) {
             self.params.set_reverb(!self.params.reverb());
             self.last_save = Instant::now() - Duration::from_secs(9);
         }
-        if ctx.input(|i| i.key_pressed(egui::Key::C)) {
+        if pressed(egui::Key::C) {
             self.params.set_drive(!self.params.drive());
             self.last_save = Instant::now() - Duration::from_secs(9);
         }
@@ -302,6 +356,8 @@ impl eframe::App for AmpApp {
                 });
             ui.add_space(10.0);
             self.tuner.show(ui, &self.params, self.engine.is_ok());
+            ui.add_space(10.0);
+            self.metronome_panel(ui);
             ui.add_space(10.0);
             self.recorder_panel(ui);
             ui.add_space(12.0);

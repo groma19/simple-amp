@@ -3,6 +3,7 @@
 pub mod biquad;
 pub mod drive;
 pub mod gate;
+pub mod metronome;
 pub mod onepole;
 pub mod oversample;
 pub mod params;

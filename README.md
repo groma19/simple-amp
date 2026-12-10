@@ -6,7 +6,7 @@ Plug in your guitar, open the app, play.
 ![Simple Amp screenshot](docs/screenshot.png)
 
 - **Five knobs:** Gain, Bass, Middle, Treble, Volume. Also **Clean / Distortion channels**, reverb,
-  a noise gate, a cab-sim switch, bypass, a **built-in tuner** and a **recorder**.
+  a noise gate, a cab-sim switch, bypass, a **built-in tuner**, a **metronome** and a **recorder**.
 - **Low latency:** talks to PipeWire directly. Uses a 32-frame buffer by default, about 2 ms
   inside the app.
 - **Sounds smooth when driven hard:** two asymmetric soft-clip stages, 4× oversampled to avoid
@@ -108,6 +108,7 @@ if `~/.cargo/bin` is on your `PATH`.
 | **REVERB** | Room reverb on/off (also the **R** key). Switching off lets the tail ring out. |
 | **TUNER** | Always on: shows the note, how many cents sharp/flat (green within ±3 ¢) and the frequency. A4 = 440 Hz. |
 | **MUTE** | Silences the output for quiet tuning (also the **T** key). Not saved, so the amp never starts muted. |
+| **METRONOME** | Click track on/off (also the **M** key). Set the tempo (30–300 BPM) with **−** / **+**, by dragging the number, or by clicking it and typing. The tempo is saved. The click isn't recorded, and VOLUME, MUTE and BYPASS don't affect it. |
 | **RECORDER** | **● REC / ■ STOP** records two 24-bit WAVs per take into `~/Music/Simple Amp/`: `take-NNN.wav` (the amp sound) and `take-NNN-di.wav` (the clean guitar, for re-amping with `--offline`). **OPEN FOLDER** shows them. Change the folder with `record_dir` in the settings file. |
 | **BYPASS** | Clean, unprocessed guitar (also the **Space** key). |
 

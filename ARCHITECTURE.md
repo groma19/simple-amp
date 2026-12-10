@@ -1,7 +1,7 @@
 # Simple Amp — Architecture
 
 A simple, low-latency guitar amp simulator in Rust. Five controls: **Gain, Bass, Middle,
-Treble, Volume** — plus Clean/Distortion channels, reverb, a noise gate, cabinet-sim toggle, bypass, a tuner and a recorder.
+Treble, Volume** — plus Clean/Distortion channels, reverb, a noise gate, cabinet-sim toggle, bypass, a tuner, a metronome and a recorder.
 
 Target hardware: Focusrite Scarlett 2i2 (3rd gen), electric guitar on input 1 (INST mode),
 Linux + PipeWire.
@@ -80,6 +80,10 @@ Tuner MUTE ramps the master volume to zero through its smoother.
 ring (~5.5 s deep; overflow is counted and shown, never blocks). A `recorder` thread drains it
 every 20 ms into two 24-bit WAVs and flushes every 0.5 s, so the headers stay valid even if the
 app is killed mid-take. One ring keeps DI and amp sample-aligned. No disk I/O on the audio thread.
+
+**Metronome.** The output callback mixes a short decaying 1.5 kHz tick into the buffer after the
+amp and the recorder tap, so takes stay click-free and the amp's controls don't affect it. Beats are
+counted in samples on the audio thread, so the tempo is exact.
 
 All scalar gains are smoothed per sample (~20 ms); filter coefficients are recomputed per
 block only when their control moved.

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use amp_dsp::Amp;
+use amp_dsp::metronome::Metronome;
 use amp_dsp::params::Params;
 use anyhow::{Context, Result, anyhow};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -167,6 +168,7 @@ pub fn start(params: Arc<Params>, opts: &AudioOptions) -> Result<AudioEngine> {
     };
 
     // --- Output: pull input, run the amp, write to every output channel. ---
+    let mut metronome = Metronome::new(rate as f32, params.clone());
     let mut amp = Amp::new(rate as f32, params);
     let amp_latency_samples = amp.latency_samples();
     let mut scratch = vec![0f32; 4096];
@@ -211,6 +213,8 @@ pub fn start(params: Arc<Params>, opts: &AudioOptions) -> Result<AudioEngine> {
             di.copy_from_slice(buf);
             amp.process(buf);
             rec_tap.push(di, buf);
+            // After the recorder tap, so the click is heard but never recorded.
+            metronome.mix_into(buf);
             for (frame, &s) in data[written * out_ch..(written + n) * out_ch].chunks_exact_mut(out_ch).zip(buf.iter()) {
                 frame.fill(s);
             }

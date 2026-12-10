@@ -116,8 +116,8 @@ fn main() -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Simple Amp")
-            .with_inner_size([780.0, 510.0])
-            .with_min_inner_size([780.0, 510.0]),
+            .with_inner_size([780.0, 572.0])
+            .with_min_inner_size([780.0, 572.0]),
         ..Default::default()
     };
     let engine = engine.map_err(|e| format!("{e:#}"));

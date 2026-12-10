@@ -31,6 +31,10 @@ impl AtomicF32 {
 /// Knob range: all knobs are 0.0 ..= 10.0, like a real amp.
 pub const KNOB_MAX: f32 = 10.0;
 
+/// Metronome tempo range, in beats per minute.
+pub const BPM_MIN: u32 = 30;
+pub const BPM_MAX: u32 = 300;
+
 /// Amp controls (written by the GUI) and meters (written by the audio thread).
 #[derive(Debug)]
 pub struct Params {
@@ -51,6 +55,10 @@ pub struct Params {
     pub bypass: AtomicBool,
     /// Silence the output (tuner mute). Not saved: the amp should never start muted.
     pub mute: AtomicBool,
+    /// Metronome on/off. Not saved: the amp should never start clicking.
+    pub metronome: AtomicBool,
+    /// Metronome tempo; set through `set_bpm`, which keeps it in range.
+    bpm: AtomicU32,
 
     /// Peak |x| of the raw input since the GUI last read it.
     pub in_peak: AtomicF32,
@@ -75,6 +83,8 @@ impl Default for Params {
             reverb: AtomicBool::new(false),
             bypass: AtomicBool::new(false),
             mute: AtomicBool::new(false),
+            metronome: AtomicBool::new(false),
+            bpm: AtomicU32::new(120),
             in_peak: AtomicF32::new(0.0),
             out_peak: AtomicF32::new(0.0),
             gate_open: AtomicF32::new(1.0),
@@ -111,6 +121,18 @@ impl Params {
     }
     pub fn set_mute(&self, v: bool) {
         self.mute.store(v, Ordering::Relaxed)
+    }
+    pub fn metronome(&self) -> bool {
+        self.metronome.load(Ordering::Relaxed)
+    }
+    pub fn set_metronome(&self, v: bool) {
+        self.metronome.store(v, Ordering::Relaxed)
+    }
+    pub fn bpm(&self) -> u32 {
+        self.bpm.load(Ordering::Relaxed)
+    }
+    pub fn set_bpm(&self, v: u32) {
+        self.bpm.store(v.clamp(BPM_MIN, BPM_MAX), Ordering::Relaxed)
     }
     pub fn bypass(&self) -> bool {
         self.bypass.load(Ordering::Relaxed)
