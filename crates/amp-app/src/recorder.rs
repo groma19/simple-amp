@@ -4,7 +4,7 @@
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -18,11 +18,18 @@ use ringbuf::{HeapCons, HeapProd, HeapRb};
 const RING: usize = 1 << 18;
 const I24_MAX: f32 = 8_388_607.0;
 
+// Recorder states. The audio thread moves COUNT_IN → ARMED on the downbeat.
+const IDLE: u8 = 0;
+/// Clicking out one bar before the take.
+const COUNT_IN: u8 = 1;
+/// The audio thread is pushing samples.
+const ARMED: u8 = 2;
+
 /// State shared by the audio callback, the writer thread and the GUI.
 #[derive(Default)]
 pub struct Shared {
-    /// Audio thread pushes samples only while this is set.
-    armed: AtomicBool,
+    /// `IDLE`, `COUNT_IN` or `ARMED`.
+    state: AtomicU8,
     /// Frames written in the current/last take.
     pub frames: AtomicU64,
     /// Frames lost because the ring was full (disk too slow).
@@ -38,11 +45,24 @@ pub struct Tap {
 
 impl Tap {
     #[inline]
-    pub fn push(&mut self, di: &[f32], out: &[f32]) {
-        if !self.shared.armed.load(Ordering::Relaxed) {
-            return;
-        }
-        for (&d, &o) in di.iter().zip(out) {
+    pub fn counting_in(&self) -> bool {
+        self.shared.state.load(Ordering::Acquire) == COUNT_IN
+    }
+
+    /// `downbeat`: the sample in this block where the count-in ended, if it did.
+    #[inline]
+    pub fn push(&mut self, di: &[f32], out: &[f32], downbeat: Option<usize>) {
+        let from = match (self.shared.state.load(Ordering::Acquire), downbeat) {
+            (ARMED, _) => 0,
+            // Compare-exchange, so a cancel arriving right now wins.
+            (COUNT_IN, Some(n))
+                if self.shared.state.compare_exchange(COUNT_IN, ARMED, Ordering::AcqRel, Ordering::Acquire).is_ok() =>
+            {
+                n
+            }
+            _ => return,
+        };
+        for (&d, &o) in di[from..].iter().zip(&out[from..]) {
             if self.tx.try_push((d, o)).is_err() {
                 self.shared.dropped.fetch_add(1, Ordering::Relaxed);
             }
@@ -51,8 +71,11 @@ impl Tap {
 }
 
 enum Cmd {
+    /// Open these files once the count-in is over.
     Start { amp: PathBuf, di: PathBuf },
     Stop,
+    /// Stopped during the count-in: no files.
+    Cancel,
     Quit,
 }
 
@@ -65,6 +88,8 @@ pub struct Recorder {
     dir: PathBuf,
     /// Amp-sound file of the current or most recent take.
     pub last_take: Option<PathBuf>,
+    /// The take before that, to go back to if the count-in is cancelled.
+    prev_take: Option<PathBuf>,
 }
 
 impl Recorder {
@@ -77,7 +102,7 @@ impl Recorder {
             .name("recorder".into())
             .spawn(move || writer_thread(rx, cmd_rx, thread_shared, sample_rate))
             .expect("spawn recorder thread");
-        let rec = Self { shared: shared.clone(), cmd, thread: Some(thread), sample_rate, dir, last_take: None };
+        let rec = Self { shared: shared.clone(), cmd, thread: Some(thread), sample_rate, dir, last_take: None, prev_take: None };
         (rec, Tap { shared, tx })
     }
 
@@ -86,13 +111,18 @@ impl Recorder {
     }
 
     pub fn is_recording(&self) -> bool {
-        self.shared.armed.load(Ordering::Relaxed)
+        self.shared.state.load(Ordering::Acquire) == ARMED
+    }
+
+    pub fn is_counting_in(&self) -> bool {
+        self.shared.state.load(Ordering::Acquire) == COUNT_IN
     }
 
     pub fn seconds(&self) -> f64 {
         self.shared.frames.load(Ordering::Relaxed) as f64 / self.sample_rate as f64
     }
 
+    /// Begin the count-in; the take itself starts on the downbeat after it.
     pub fn start(&mut self) -> Result<()> {
         std::fs::create_dir_all(&self.dir).with_context(|| format!("creating {}", self.dir.display()))?;
         let n = next_take_number(&self.dir);
@@ -102,14 +132,21 @@ impl Recorder {
         self.shared.frames.store(0, Ordering::Relaxed);
         self.shared.dropped.store(0, Ordering::Relaxed);
         let _ = self.cmd.send(Cmd::Start { amp: amp.clone(), di });
-        self.shared.armed.store(true, Ordering::Relaxed);
-        self.last_take = Some(amp);
+        self.shared.state.store(COUNT_IN, Ordering::Release);
+        self.prev_take = self.last_take.replace(amp);
         Ok(())
     }
 
     pub fn stop(&mut self) {
-        if self.shared.armed.swap(false, Ordering::Relaxed) {
-            let _ = self.cmd.send(Cmd::Stop);
+        match self.shared.state.swap(IDLE, Ordering::AcqRel) {
+            ARMED => {
+                let _ = self.cmd.send(Cmd::Stop);
+            }
+            COUNT_IN => {
+                let _ = self.cmd.send(Cmd::Cancel);
+                self.last_take = self.prev_take.take();
+            }
+            _ => {}
         }
     }
 
@@ -134,11 +171,13 @@ type Wav = hound::WavWriter<BufWriter<File>>;
 fn writer_thread(mut rx: HeapCons<(f32, f32)>, cmds: Receiver<Cmd>, shared: Arc<Shared>, rate: u32) {
     let spec = hound::WavSpec { channels: 1, sample_rate: rate, bits_per_sample: 24, sample_format: hound::SampleFormat::Int };
     let mut files: Option<(Wav, Wav)> = None;
+    // Paths of a take whose files aren't open yet.
+    let mut pending: Option<(PathBuf, PathBuf)> = None;
     let mut buf = vec![(0f32, 0f32); 4096];
     let mut last_flush = std::time::Instant::now();
 
     let fail = |shared: &Shared, e: String| {
-        shared.armed.store(false, Ordering::Relaxed);
+        shared.state.store(IDLE, Ordering::Release);
         *shared.error.lock().unwrap() = Some(e);
     };
 
@@ -149,16 +188,27 @@ fn writer_thread(mut rx: HeapCons<(f32, f32)>, cmds: Receiver<Cmd>, shared: Arc<
             Err(RecvTimeoutError::Disconnected) => Some(Cmd::Quit),
         };
 
-        // Open before draining (a take's first samples may already be queued)...
-        if let Some(Cmd::Start { amp, di }) = &cmd {
-            finish(files.take(), &shared);
+        match &cmd {
+            Some(Cmd::Start { amp, di }) => {
+                finish(files.take(), &shared);
+                pending = Some((amp.clone(), di.clone()));
+            }
+            Some(Cmd::Cancel) => pending = None,
+            _ => {}
+        }
+
+        // Open before draining (a take's first samples may already be queued). On Stop too, as a
+        // very short take may end before we notice it started.
+        let started = shared.state.load(Ordering::Acquire) == ARMED || matches!(cmd, Some(Cmd::Stop));
+        if started && let Some((amp, di)) = &pending.take() {
             match hound::WavWriter::create(amp, spec).and_then(|a| Ok((a, hound::WavWriter::create(di, spec)?))) {
                 Ok(f) => files = Some(f),
                 Err(e) => fail(&shared, format!("can't create {}: {e}", amp.display())),
             }
         }
 
-        loop {
+        // While a take is pending leave the ring alone: its first samples may arrive at any moment.
+        while pending.is_none() {
             let n = rx.pop_slice(&mut buf);
             if n == 0 {
                 break;
@@ -191,7 +241,7 @@ fn writer_thread(mut rx: HeapCons<(f32, f32)>, cmds: Receiver<Cmd>, shared: Arc<
             }
         }
 
-        // ...and close after draining, so everything queued before Stop lands in the take.
+        // Close after draining, so everything queued before Stop lands in the take.
         match cmd {
             Some(Cmd::Stop) => finish(files.take(), &shared),
             Some(Cmd::Quit) => {
@@ -249,11 +299,15 @@ mod tests {
     fn records_two_aligned_files() {
         let dir = tmp_dir("rec");
         let (mut rec, mut tap) = Recorder::new(48_000, dir.clone());
-        tap.push(&[0.9; 10], &[0.9; 10]); // not armed: ignored
+        tap.push(&[0.9; 10], &[0.9; 10], None); // not started: ignored
         rec.start().unwrap();
+        assert!(tap.counting_in() && !rec.is_recording());
+        tap.push(&[0.9; 10], &[0.9; 10], None); // counting in: ignored
+        tap.push(&[0.9; 10], &[0.9; 10], Some(10)); // downbeat right after this block
+        assert!(rec.is_recording());
         let di: Vec<f32> = (0..1000).map(|n| n as f32 / 2000.0).collect();
         let out: Vec<f32> = di.iter().map(|v| -v).collect();
-        tap.push(&di, &out);
+        tap.push(&di, &out, None);
         rec.stop();
         drop(rec); // joins the writer, finalizing headers
 
@@ -263,6 +317,36 @@ mod tests {
         assert_eq!((a.len(), d.len()), (1000, 1000));
         assert_eq!(d[500], to_i24(0.25));
         assert_eq!(a[500], -d[500]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn take_starts_exactly_on_the_downbeat() {
+        let dir = tmp_dir("downbeat");
+        let (mut rec, mut tap) = Recorder::new(48_000, dir.clone());
+        rec.start().unwrap();
+        std::thread::sleep(Duration::from_millis(60)); // let the writer see it's pending
+        let block: Vec<f32> = (0..100).map(|n| n as f32 / 200.0).collect();
+        tap.push(&block, &block, Some(30));
+        rec.stop();
+        drop(rec);
+        let got: Vec<i32> =
+            hound::WavReader::open(dir.join("take-001.wav")).unwrap().samples::<i32>().map(Result::unwrap).collect();
+        assert_eq!((got.len(), got[0]), (70, to_i24(0.15)));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn cancelling_the_count_in_leaves_no_files() {
+        let dir = tmp_dir("cancel");
+        let (mut rec, mut tap) = Recorder::new(48_000, dir.clone());
+        rec.start().unwrap();
+        std::thread::sleep(Duration::from_millis(60));
+        rec.stop();
+        tap.push(&[0.5; 10], &[0.5; 10], Some(0)); // too late
+        assert!(!rec.is_recording() && rec.last_take.is_none());
+        drop(rec);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

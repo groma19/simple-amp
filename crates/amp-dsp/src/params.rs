@@ -35,6 +35,10 @@ pub const KNOB_MAX: f32 = 10.0;
 pub const BPM_MIN: u32 = 30;
 pub const BPM_MAX: u32 = 300;
 
+/// Selectable time signatures: name and beats (clicks) per bar.
+pub const TIME_SIGS: [(&str, u32); 6] = [("2/4", 2), ("3/4", 3), ("4/4", 4), ("5/4", 5), ("6/8", 6), ("7/8", 7)];
+const DEFAULT_TIME_SIG: u32 = 2;
+
 /// Amp controls (written by the GUI) and meters (written by the audio thread).
 #[derive(Debug)]
 pub struct Params {
@@ -59,6 +63,10 @@ pub struct Params {
     pub metronome: AtomicBool,
     /// Metronome tempo; set through `set_bpm`, which keeps it in range.
     bpm: AtomicU32,
+    /// Index into `TIME_SIGS`; set through `set_time_sig`.
+    time_sig: AtomicU32,
+    /// Recording count-in: beats left, including the current one (written by the audio thread).
+    pub count_in: AtomicU32,
 
     /// Peak |x| of the raw input since the GUI last read it.
     pub in_peak: AtomicF32,
@@ -85,6 +93,8 @@ impl Default for Params {
             mute: AtomicBool::new(false),
             metronome: AtomicBool::new(false),
             bpm: AtomicU32::new(120),
+            time_sig: AtomicU32::new(DEFAULT_TIME_SIG),
+            count_in: AtomicU32::new(0),
             in_peak: AtomicF32::new(0.0),
             out_peak: AtomicF32::new(0.0),
             gate_open: AtomicF32::new(1.0),
@@ -133,6 +143,21 @@ impl Params {
     }
     pub fn set_bpm(&self, v: u32) {
         self.bpm.store(v.clamp(BPM_MIN, BPM_MAX), Ordering::Relaxed)
+    }
+    fn time_sig_entry(&self) -> (&'static str, u32) {
+        TIME_SIGS[self.time_sig.load(Ordering::Relaxed) as usize]
+    }
+    pub fn time_sig(&self) -> &'static str {
+        self.time_sig_entry().0
+    }
+    /// Select a time signature by name; unknown names are ignored.
+    pub fn set_time_sig(&self, name: &str) {
+        if let Some(i) = TIME_SIGS.iter().position(|(n, _)| *n == name) {
+            self.time_sig.store(i as u32, Ordering::Relaxed);
+        }
+    }
+    pub fn beats_per_bar(&self) -> u32 {
+        self.time_sig_entry().1
     }
     pub fn bypass(&self) -> bool {
         self.bypass.load(Ordering::Relaxed)

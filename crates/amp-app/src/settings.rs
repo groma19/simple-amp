@@ -21,6 +21,8 @@ pub struct Settings {
     pub reverb: bool,
     /// Metronome tempo.
     pub bpm: u32,
+    /// Time signature, e.g. "4/4".
+    pub time_signature: String,
     /// Device name substrings; `None` = auto-detect the Scarlett.
     pub input_device: Option<String>,
     pub output_device: Option<String>,
@@ -45,6 +47,7 @@ impl Default for Settings {
             cab: p.cab(),
             reverb: p.reverb(),
             bpm: p.bpm(),
+            time_signature: p.time_sig().to_owned(),
             input_device: None,
             output_device: None,
             input_channel: 0,
@@ -101,6 +104,7 @@ impl Settings {
         p.set_cab(self.cab);
         p.set_reverb(self.reverb);
         p.set_bpm(self.bpm);
+        p.set_time_sig(&self.time_signature);
     }
 
     pub fn capture_from(&mut self, p: &Params) {
@@ -115,5 +119,6 @@ impl Settings {
         self.cab = p.cab();
         self.reverb = p.reverb();
         self.bpm = p.bpm();
+        self.time_signature = p.time_sig().to_owned();
     }
 }

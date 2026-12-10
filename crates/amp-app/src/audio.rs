@@ -173,6 +173,7 @@ pub fn start(params: Arc<Params>, opts: &AudioOptions) -> Result<AudioEngine> {
     let amp_latency_samples = amp.latency_samples();
     let mut scratch = vec![0f32; 4096];
     let mut di_scratch = vec![0f32; 4096];
+    let mut amp_scratch = vec![0f32; 4096];
     let (recorder, mut rec_tap) = Recorder::new(rate, opts.record_dir.clone());
     let mut window_min = usize::MAX;
     let mut window_calls = 0u32;
@@ -212,9 +213,11 @@ pub fn start(params: Arc<Params>, opts: &AudioOptions) -> Result<AudioEngine> {
             let di = &mut di_scratch[..n];
             di.copy_from_slice(buf);
             amp.process(buf);
-            rec_tap.push(di, buf);
-            // After the recorder tap, so the click is heard but never recorded.
-            metronome.mix_into(buf);
+            // Copied before the click is mixed in, so it is heard but never recorded.
+            let amp_out = &mut amp_scratch[..n];
+            amp_out.copy_from_slice(buf);
+            let downbeat = metronome.mix_into(buf, rec_tap.counting_in());
+            rec_tap.push(di, amp_out, downbeat);
             for (frame, &s) in data[written * out_ch..(written + n) * out_ch].chunks_exact_mut(out_ch).zip(buf.iter()) {
                 frame.fill(s);
             }

@@ -76,7 +76,8 @@ Real-time rules in callbacks: **no allocation, no locks, no I/O, no panics**.
 glide smoothing for a steady needle. Heavy analysis therefore never touches the audio thread.
 Tuner MUTE ramps the master volume to zero through its smoother.
 
-**Recorder.** While armed, the output callback pushes (DI, amp) sample pairs into a third SPSC
+**Recorder.** Pressing REC starts a one-bar count-in, clicked out by the metronome on the audio thread,
+which arms the recorder on the exact downbeat sample. While armed, the output callback pushes (DI, amp) sample pairs into a third SPSC
 ring (~5.5 s deep; overflow is counted and shown, never blocks). A `recorder` thread drains it
 every 20 ms into two 24-bit WAVs and flushes every 0.5 s, so the headers stay valid even if the
 app is killed mid-take. One ring keeps DI and amp sample-aligned. No disk I/O on the audio thread.

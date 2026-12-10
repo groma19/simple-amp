@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use amp_dsp::params::{BPM_MAX, BPM_MIN, Params, map};
+use amp_dsp::params::{BPM_MAX, BPM_MIN, Params, TIME_SIGS, map};
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Frame, Margin, RichText, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::audio::AudioEngine;
@@ -184,6 +184,8 @@ impl AmpApp {
     }
 
     fn recorder_panel(&mut self, ui: &mut Ui) {
+        let p = self.params.clone();
+        let old_sig = p.time_sig();
         Frame::NONE
             .fill(PANEL)
             .stroke(Stroke::new(1.0, Color32::from_gray(55)))
@@ -200,25 +202,46 @@ impl AmpApp {
                     };
                     let rec = &mut engine.recorder;
                     let recording = rec.is_recording();
+                    let counting = rec.is_counting_in();
 
                     let (label, fill, text) = if recording {
                         ("■  STOP", REC_RED, Color32::WHITE)
+                    } else if counting {
+                        ("■  CANCEL", Color32::from_gray(40), ACCENT)
                     } else {
                         ("●  REC", Color32::from_gray(40), REC_RED)
                     };
                     let btn = egui::Button::new(RichText::new(label).small().strong().color(text)).fill(fill).min_size(vec2(78.0, TOGGLE_H));
-                    if ui.add(btn).on_hover_text("Record the amp sound plus a clean DI copy").clicked() {
-                        if recording {
+                    if ui.add(btn).on_hover_text("Counts in one bar, then records the amp sound plus a clean DI copy").clicked() {
+                        if recording || counting {
                             rec.stop();
                         } else if let Err(e) = rec.start() {
                             *rec.shared.error.lock().unwrap() = Some(format!("{e:#}"));
                         }
                     }
 
+                    ui.add_enabled_ui(!recording && !counting, |ui| {
+                        ui.spacing_mut().interact_size.y = TOGGLE_H;
+                        egui::ComboBox::from_id_salt("time_sig").width(58.0).selected_text(old_sig).show_ui(ui, |ui| {
+                            for (name, _) in TIME_SIGS {
+                                if ui.selectable_label(name == old_sig, name).clicked() {
+                                    p.set_time_sig(name);
+                                }
+                            }
+                        });
+                    })
+                    .response
+                    .on_hover_text("Time signature for the count-in and the metronome");
+
                     ui.add_space(8.0);
                     let secs = rec.seconds();
-                    let time = format!("{:02}:{:04.1}", (secs / 60.0) as u32, secs % 60.0);
-                    let time_color = if recording { Color32::from_gray(230) } else { Color32::from_gray(110) };
+                    let (time, time_color) = if counting {
+                        // Countdown: 4, 3, 2, 1. Same width as the time, so nothing moves.
+                        (format!("{:^7}", p.count_in.load(Ordering::Relaxed).max(1)), ACCENT)
+                    } else {
+                        let time = format!("{:02}:{:04.1}", (secs / 60.0) as u32, secs % 60.0);
+                        (time, if recording { Color32::from_gray(230) } else { Color32::from_gray(110) })
+                    };
                     ui.label(RichText::new(time).font(FontId::monospace(18.0)).color(time_color));
                     if recording {
                         // Blinking "on air" dot.
@@ -234,6 +257,8 @@ impl AmpApp {
                         (e, Color32::from_rgb(0xE0, 0x60, 0x50))
                     } else if dropped > 0 {
                         (format!("disk too slow: {dropped} samples lost"), Color32::from_rgb(0xE0, 0x60, 0x50))
+                    } else if counting {
+                        (format!("Get ready… {old_sig} at {} BPM", p.bpm()), ACCENT)
                     } else if let Some(take) = &rec.last_take {
                         let di = name(take).replace(".wav", "-di.wav");
                         let verb = if recording { "Recording" } else { "Saved" };
@@ -254,6 +279,9 @@ impl AmpApp {
                     });
                 });
             });
+        if p.time_sig() != old_sig {
+            self.last_save = Instant::now() - Duration::from_secs(9);
+        }
     }
 
     fn meters(&mut self, ui: &mut Ui) {

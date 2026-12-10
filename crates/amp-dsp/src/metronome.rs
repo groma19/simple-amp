@@ -2,10 +2,13 @@
 
 use std::f32::consts::TAU;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use crate::params::Params;
 
 const CLICK_HZ: f32 = 1500.0;
+/// The first beat of each bar is higher.
+const ACCENT_HZ: f32 = 2250.0;
 const CLICK_LEVEL: f32 = 0.25;
 /// Time constant of the click's exponential decay.
 const DECAY_SECS: f32 = 0.012;
@@ -16,47 +19,95 @@ pub struct Metronome {
     /// Position within the beat, in beats. `f64` so the tempo doesn't drift.
     beat: f64,
     running: bool,
+    /// Beats since the start of the bar.
+    bar_beat: u32,
+    /// Recording count-in in progress, and how many of its clicks are still to come.
+    counting: bool,
+    count_left: u32,
     /// Click envelope (0 = silent) and oscillator phase.
     env: f32,
     phase: f32,
+    hz: f32,
     decay: f32,
 }
 
 impl Metronome {
     pub fn new(fs: f32, params: Arc<Params>) -> Self {
         let decay = (-1.0 / (DECAY_SECS * fs)).exp();
-        Self { fs, params, beat: 0.0, running: false, env: 0.0, phase: 0.0, decay }
+        Self {
+            fs,
+            params,
+            beat: 0.0,
+            running: false,
+            bar_beat: 0,
+            counting: false,
+            count_left: 0,
+            env: 0.0,
+            phase: 0.0,
+            hz: CLICK_HZ,
+            decay,
+        }
     }
 
     /// Add the click to a mono buffer.
-    pub fn mix_into(&mut self, buf: &mut [f32]) {
+    ///
+    /// While `count_in` is set, clicks out one bar even if the metronome is off. Returns the
+    /// index of the sample where that bar ends: the downbeat on which recording starts.
+    pub fn mix_into(&mut self, buf: &mut [f32], count_in: bool) -> Option<usize> {
         let on = self.params.metronome();
-        if on && !self.running {
-            self.beat = 1.0; // First click right away.
+        let beats = self.params.beats_per_bar();
+        let count_starts = count_in && !self.counting;
+        if count_starts || (on && !self.running) {
+            self.beat = 1.0; // First click right away, on beat 1.
+            self.bar_beat = 0;
         }
-        self.running = on;
+        if count_starts {
+            self.count_left = beats;
+        }
+        self.running = on || count_in;
+        self.counting = count_in;
         // Tempo changes only alter the speed, so the current beat stretches instead of restarting.
         let step = self.params.bpm() as f64 / 60.0 / self.fs as f64;
 
-        for s in buf {
-            if on {
+        let mut downbeat = None;
+        for (n, s) in buf.iter_mut().enumerate() {
+            if on || (count_in && downbeat.is_none()) {
                 if self.beat >= 1.0 {
                     self.beat -= 1.0;
-                    self.env = 1.0;
-                    self.phase = 0.0;
+                    let mut audible = on;
+                    if count_in && downbeat.is_none() {
+                        self.params.count_in.store(self.count_left, Ordering::Relaxed);
+                        if self.count_left == 0 {
+                            downbeat = Some(n);
+                            self.bar_beat = 0;
+                        } else {
+                            self.count_left -= 1;
+                            audible = true;
+                        }
+                    }
+                    if self.bar_beat >= beats {
+                        self.bar_beat = 0;
+                    }
+                    if audible {
+                        self.env = 1.0;
+                        self.phase = 0.0;
+                        self.hz = if self.bar_beat == 0 { ACCENT_HZ } else { CLICK_HZ };
+                    }
+                    self.bar_beat += 1;
                 }
                 self.beat += step;
             }
             if self.env > 0.0 {
                 // Switching off lets the current click decay, so it never cuts off harshly.
                 *s = (*s + CLICK_LEVEL * self.env * (TAU * self.phase).sin()).clamp(-1.0, 1.0);
-                self.phase = (self.phase + CLICK_HZ / self.fs).fract();
+                self.phase = (self.phase + self.hz / self.fs).fract();
                 self.env *= self.decay;
                 if self.env < 1e-4 {
                     self.env = 0.0;
                 }
             }
         }
+        downbeat
     }
 }
 
@@ -69,7 +120,7 @@ mod tests {
     fn render(m: &mut Metronome, samples: usize) -> Vec<f32> {
         let mut buf = vec![0.0; samples];
         for c in buf.chunks_mut(100) {
-            m.mix_into(c);
+            m.mix_into(c, false);
         }
         buf
     }
@@ -122,6 +173,66 @@ mod tests {
         render(&mut m, 100);
         p.set_metronome(false);
         assert!(render(&mut m, FS)[FS / 4..].iter().all(|v| *v == 0.0));
+    }
+
+    /// Run a count-in; returns the audio up to the downbeat's block, and the downbeat position.
+    fn count_in(m: &mut Metronome) -> (Vec<f32>, usize) {
+        let mut audio = Vec::new();
+        loop {
+            let mut c = vec![0.0; 100];
+            let hit = m.mix_into(&mut c, true);
+            audio.extend(c);
+            if let Some(n) = hit {
+                let at = audio.len() - 100 + n;
+                return (audio, at);
+            }
+            assert!(audio.len() < 60 * FS, "count-in never ended");
+        }
+    }
+
+    #[test]
+    fn count_in_lasts_one_bar() {
+        for (name, beats) in crate::params::TIME_SIGS {
+            let p = Arc::new(Params::default());
+            p.set_time_sig(name);
+            let mut m = Metronome::new(FS as f32, p.clone());
+            let (audio, at) = count_in(&mut m);
+            assert_eq!(onsets(&audio).len(), beats as usize, "{name}");
+            let want = beats as usize * FS / 2; // 120 BPM
+            assert!(at.abs_diff(want) <= 2, "{name}: downbeat at {at}, want {want}");
+            assert_eq!(p.count_in.load(Ordering::Relaxed), 0);
+            // Metronome is off: silent afterwards.
+            assert!(render(&mut m, FS)[FS / 4..].iter().all(|v| *v == 0.0));
+        }
+    }
+
+    #[test]
+    fn count_in_restarts_and_the_metronome_carries_on() {
+        let p = Arc::new(Params::default());
+        p.set_metronome(true);
+        let mut m = Metronome::new(FS as f32, p.clone());
+        render(&mut m, 10_000); // mid-beat
+        let (_, at) = count_in(&mut m);
+        assert!(at.abs_diff(2 * FS) <= 2);
+        assert_eq!(m.hz, ACCENT_HZ, "the downbeat is accented");
+        // Cancelling and starting again counts a full bar.
+        m.mix_into(&mut [0.0; 100], false);
+        m.mix_into(&mut [0.0; 30_000], true);
+        m.mix_into(&mut [0.0; 100], false);
+        assert!(count_in(&mut m).1.abs_diff(2 * FS) <= 2);
+    }
+
+    #[test]
+    fn first_beat_of_each_bar_is_accented() {
+        let p = Arc::new(Params::default());
+        p.set_time_sig("3/4");
+        p.set_metronome(true);
+        let mut m = Metronome::new(FS as f32, p);
+        for beat in 0..9 {
+            m.mix_into(&mut vec![0.0; FS / 4], false); // half a beat: past the click
+            assert_eq!(m.hz == ACCENT_HZ, beat % 3 == 0, "beat {beat}");
+            m.mix_into(&mut vec![0.0; FS / 4], false);
+        }
     }
 
     #[test]
