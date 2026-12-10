@@ -135,150 +135,159 @@ impl AmpApp {
         }
     }
 
-    fn metronome_panel(&mut self, ui: &mut Ui) {
-        let p = self.params.clone();
-        let old_bpm = p.bpm();
-        let mut bpm = old_bpm;
+    /// Metronome and recorder share one block: the tempo drives both.
+    fn practice_panel(&mut self, ui: &mut Ui) {
         Frame::NONE
             .fill(PANEL)
             .stroke(Stroke::new(1.0, Color32::from_gray(55)))
             .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::symmetric(22, 10))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(vec2(84.0, 30.0), egui::Sense::hover());
-                    ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, "METRONOME", FontId::proportional(10.0), Color32::from_gray(120));
-
-                    let mut on = p.metronome();
-                    let label = if on { "ON" } else { "OFF" };
-                    if toggle(ui, &mut on, label, "Metronome on/off (M). The click is not recorded.") {
-                        p.set_metronome(on);
-                    }
-
-                    ui.add_space(8.0);
-                    let step = |ui: &mut Ui, label: &str, hint: &str| {
-                        let text = RichText::new(label).strong().color(Color32::from_gray(170));
-                        let btn = egui::Button::new(text).fill(Color32::from_gray(40)).min_size(vec2(28.0, TOGGLE_H));
-                        ui.add(btn).on_hover_text(hint).clicked()
-                    };
-                    if step(ui, "−", "1 BPM slower") {
-                        bpm -= 1;
-                    }
-                    ui.scope(|ui| {
-                        ui.style_mut().override_font_id = Some(FontId::monospace(18.0));
-                        let value = egui::DragValue::new(&mut bpm).range(BPM_MIN..=BPM_MAX).speed(0.5);
-                        ui.add_sized(vec2(56.0, TOGGLE_H), value).on_hover_text("Drag to change, or click and type");
-                    });
-                    if step(ui, "+", "1 BPM faster") {
-                        bpm += 1;
-                    }
-                    ui.label(RichText::new("BPM").small().color(Color32::from_gray(140)));
-                    // Take the full width, like the other panels.
-                    ui.add_space(ui.available_width());
-                });
+                self.metronome_row(ui);
+                ui.add_space(4.0);
+                self.recorder_row(ui);
             });
+    }
+
+    /// Start a take (with its count-in), or stop/cancel the current one.
+    fn toggle_recording(&mut self) {
+        let Ok(engine) = &mut self.engine else { return };
+        let rec = &mut engine.recorder;
+        if rec.is_recording() || rec.is_counting_in() {
+            rec.stop();
+        } else if let Err(e) = rec.start() {
+            *rec.shared.error.lock().unwrap() = Some(format!("{e:#}"));
+        }
+    }
+
+    fn metronome_row(&mut self, ui: &mut Ui) {
+        let p = self.params.clone();
+        let old_bpm = p.bpm();
+        let mut bpm = old_bpm;
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(84.0, 30.0), egui::Sense::hover());
+            ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, "METRONOME", FontId::proportional(10.0), Color32::from_gray(120));
+
+            let mut on = p.metronome();
+            let label = if on { "ON" } else { "OFF" };
+            if toggle(ui, &mut on, label, "Metronome on/off (M). The click is not recorded.") {
+                p.set_metronome(on);
+            }
+
+            ui.add_space(8.0);
+            let step = |ui: &mut Ui, label: &str, hint: &str| {
+                let text = RichText::new(label).strong().color(Color32::from_gray(170));
+                let btn = egui::Button::new(text).fill(Color32::from_gray(40)).min_size(vec2(28.0, TOGGLE_H));
+                ui.add(btn).on_hover_text(hint).clicked()
+            };
+            if step(ui, "−", "1 BPM slower") {
+                bpm -= 1;
+            }
+            ui.scope(|ui| {
+                ui.style_mut().override_font_id = Some(FontId::monospace(18.0));
+                let value = egui::DragValue::new(&mut bpm).range(BPM_MIN..=BPM_MAX).speed(0.5);
+                ui.add_sized(vec2(56.0, TOGGLE_H), value).on_hover_text("Drag to change, or click and type");
+            });
+            if step(ui, "+", "1 BPM faster") {
+                bpm += 1;
+            }
+            ui.label(RichText::new("BPM").small().color(Color32::from_gray(140)));
+            // Take the full width, like the other panels.
+            ui.add_space(ui.available_width());
+        });
         if bpm != old_bpm {
             p.set_bpm(bpm);
             self.last_save = Instant::now() - Duration::from_secs(9);
         }
     }
 
-    fn recorder_panel(&mut self, ui: &mut Ui) {
+    fn recorder_row(&mut self, ui: &mut Ui) {
+        let mut toggle_rec = false;
         let p = self.params.clone();
         let old_sig = p.time_sig();
-        Frame::NONE
-            .fill(PANEL)
-            .stroke(Stroke::new(1.0, Color32::from_gray(55)))
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(Margin::symmetric(22, 10))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(vec2(84.0, 30.0), egui::Sense::hover());
-                    ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, "RECORDER", FontId::proportional(10.0), Color32::from_gray(120));
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(84.0, 30.0), egui::Sense::hover());
+            ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, "RECORDER", FontId::proportional(10.0), Color32::from_gray(120));
 
-                    let Ok(engine) = &mut self.engine else {
-                        ui.label(RichText::new("no audio").small().color(Color32::from_gray(110)));
-                        return;
-                    };
-                    let rec = &mut engine.recorder;
-                    let recording = rec.is_recording();
-                    let counting = rec.is_counting_in();
+            let Ok(engine) = &mut self.engine else {
+                ui.label(RichText::new("no audio").small().color(Color32::from_gray(110)));
+                return;
+            };
+            let rec = &mut engine.recorder;
+            let recording = rec.is_recording();
+            let counting = rec.is_counting_in();
 
-                    let (label, fill, text) = if recording {
-                        ("■  STOP", REC_RED, Color32::WHITE)
-                    } else if counting {
-                        ("■  CANCEL", Color32::from_gray(40), ACCENT)
-                    } else {
-                        ("●  REC", Color32::from_gray(40), REC_RED)
-                    };
-                    let btn = egui::Button::new(RichText::new(label).small().strong().color(text)).fill(fill).min_size(vec2(78.0, TOGGLE_H));
-                    if ui.add(btn).on_hover_text("Counts in one bar, then records the amp sound plus a clean DI copy").clicked() {
-                        if recording || counting {
-                            rec.stop();
-                        } else if let Err(e) = rec.start() {
-                            *rec.shared.error.lock().unwrap() = Some(format!("{e:#}"));
+            let (label, fill, text) = if recording {
+                ("■  STOP", REC_RED, Color32::WHITE)
+            } else if counting {
+                ("■  CANCEL", Color32::from_gray(40), ACCENT)
+            } else {
+                ("●  REC", Color32::from_gray(40), REC_RED)
+            };
+            let btn = egui::Button::new(RichText::new(label).small().strong().color(text)).fill(fill).min_size(vec2(78.0, TOGGLE_H));
+            toggle_rec = ui.add(btn).on_hover_text("Counts in one bar, then records the amp sound plus a clean DI copy (Enter)").clicked();
+
+            ui.add_enabled_ui(!recording && !counting, |ui| {
+                ui.spacing_mut().interact_size.y = TOGGLE_H;
+                egui::ComboBox::from_id_salt("time_sig").width(58.0).selected_text(old_sig).show_ui(ui, |ui| {
+                    for (name, _) in TIME_SIGS {
+                        if ui.selectable_label(name == old_sig, name).clicked() {
+                            p.set_time_sig(name);
                         }
                     }
-
-                    ui.add_enabled_ui(!recording && !counting, |ui| {
-                        ui.spacing_mut().interact_size.y = TOGGLE_H;
-                        egui::ComboBox::from_id_salt("time_sig").width(58.0).selected_text(old_sig).show_ui(ui, |ui| {
-                            for (name, _) in TIME_SIGS {
-                                if ui.selectable_label(name == old_sig, name).clicked() {
-                                    p.set_time_sig(name);
-                                }
-                            }
-                        });
-                    })
-                    .response
-                    .on_hover_text("Time signature for the count-in and the metronome");
-
-                    ui.add_space(8.0);
-                    let secs = rec.seconds();
-                    let (time, time_color) = if counting {
-                        // Countdown: 4, 3, 2, 1. Same width as the time, so nothing moves.
-                        (format!("{:^7}", p.count_in.load(Ordering::Relaxed).max(1)), ACCENT)
-                    } else {
-                        let time = format!("{:02}:{:04.1}", (secs / 60.0) as u32, secs % 60.0);
-                        (time, if recording { Color32::from_gray(230) } else { Color32::from_gray(110) })
-                    };
-                    ui.label(RichText::new(time).font(FontId::monospace(18.0)).color(time_color));
-                    if recording {
-                        // Blinking "on air" dot.
-                        let on = (ui.input(|i| i.time) * 2.0) as i64 % 2 == 0;
-                        let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), egui::Sense::hover());
-                        ui.painter().circle_filled(r.center(), 5.0, if on { REC_RED } else { Color32::from_gray(50) });
-                    }
-                    ui.add_space(8.0);
-
-                    let name = |p: &std::path::Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let dropped = rec.shared.dropped.load(Ordering::Relaxed);
-                    let (msg, color) = if let Some(e) = rec.error() {
-                        (e, Color32::from_rgb(0xE0, 0x60, 0x50))
-                    } else if dropped > 0 {
-                        (format!("disk too slow: {dropped} samples lost"), Color32::from_rgb(0xE0, 0x60, 0x50))
-                    } else if counting {
-                        (format!("Get ready… {old_sig} at {} BPM", p.bpm()), ACCENT)
-                    } else if let Some(take) = &rec.last_take {
-                        let di = name(take).replace(".wav", "-di.wav");
-                        let verb = if recording { "Recording" } else { "Saved" };
-                        (format!("{verb} {} + {di}", name(take)), Color32::from_gray(140))
-                    } else {
-                        ("Records the amp sound and a clean DI track".to_owned(), Color32::from_gray(110))
-                    };
-                    ui.label(RichText::new(msg).small().color(color));
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let btn = egui::Button::new(RichText::new("OPEN FOLDER").small().strong().color(Color32::from_gray(170)))
-                            .fill(Color32::from_gray(40))
-                            .min_size(vec2(78.0, TOGGLE_H));
-                        if ui.add(btn).on_hover_text(rec.dir().display().to_string()).clicked() {
-                            let _ = std::fs::create_dir_all(rec.dir());
-                            let _ = std::process::Command::new("xdg-open").arg(rec.dir()).spawn();
-                        }
-                    });
                 });
+            })
+            .response
+            .on_hover_text("Time signature for the count-in and the metronome");
+
+            ui.add_space(8.0);
+            let secs = rec.seconds();
+            let (time, time_color) = if counting {
+                // Countdown: 4, 3, 2, 1. Same width as the time, so nothing moves.
+                (format!("{:^7}", p.count_in.load(Ordering::Relaxed).max(1)), ACCENT)
+            } else {
+                let time = format!("{:02}:{:04.1}", (secs / 60.0) as u32, secs % 60.0);
+                (time, if recording { Color32::from_gray(230) } else { Color32::from_gray(110) })
+            };
+            ui.label(RichText::new(time).font(FontId::monospace(18.0)).color(time_color));
+            if recording {
+                // Blinking "on air" dot.
+                let on = (ui.input(|i| i.time) * 2.0) as i64 % 2 == 0;
+                let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), egui::Sense::hover());
+                ui.painter().circle_filled(r.center(), 5.0, if on { REC_RED } else { Color32::from_gray(50) });
+            }
+            ui.add_space(8.0);
+
+            let name = |p: &std::path::Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let dropped = rec.shared.dropped.load(Ordering::Relaxed);
+            let (msg, color) = if let Some(e) = rec.error() {
+                (e, Color32::from_rgb(0xE0, 0x60, 0x50))
+            } else if dropped > 0 {
+                (format!("disk too slow: {dropped} samples lost"), Color32::from_rgb(0xE0, 0x60, 0x50))
+            } else if counting {
+                (format!("Get ready… {old_sig} at {} BPM", p.bpm()), ACCENT)
+            } else if let Some(take) = &rec.last_take {
+                let di = name(take).replace(".wav", "-di.wav");
+                let verb = if recording { "Recording" } else { "Saved" };
+                (format!("{verb} {} + {di}", name(take)), Color32::from_gray(140))
+            } else {
+                ("Records the amp sound and a clean DI track".to_owned(), Color32::from_gray(110))
+            };
+            ui.label(RichText::new(msg).small().color(color));
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let btn = egui::Button::new(RichText::new("OPEN FOLDER").small().strong().color(Color32::from_gray(170)))
+                    .fill(Color32::from_gray(40))
+                    .min_size(vec2(78.0, TOGGLE_H));
+                if ui.add(btn).on_hover_text(rec.dir().display().to_string()).clicked() {
+                    let _ = std::fs::create_dir_all(rec.dir());
+                    let _ = std::process::Command::new("xdg-open").arg(rec.dir()).spawn();
+                }
             });
+        });
+        if toggle_rec {
+            self.toggle_recording();
+        }
         if p.time_sig() != old_sig {
             self.last_save = Instant::now() - Duration::from_secs(9);
         }
@@ -338,7 +347,18 @@ impl eframe::App for AmpApp {
         let ctx = ui.ctx().clone();
         // Shortcut keys, except while typing a tempo.
         let typing = ctx.egui_wants_keyboard_input();
-        let pressed = |key| !typing && ctx.input(|i| i.key_pressed(key));
+        // Auto-repeat doesn't count, or holding Enter would start and cancel takes over and over.
+        let pressed = |key| {
+            !typing
+                && ctx.input(|i| {
+                    i.events.iter().any(|e| {
+                        matches!(e, egui::Event::Key { key: k, pressed: true, repeat: false, .. } if *k == key)
+                    })
+                })
+        };
+        if pressed(egui::Key::Enter) {
+            self.toggle_recording();
+        }
         if pressed(egui::Key::M) {
             self.params.set_metronome(!self.params.metronome());
         }
@@ -385,9 +405,7 @@ impl eframe::App for AmpApp {
             ui.add_space(10.0);
             self.tuner.show(ui, &self.params, self.engine.is_ok());
             ui.add_space(10.0);
-            self.metronome_panel(ui);
-            ui.add_space(10.0);
-            self.recorder_panel(ui);
+            self.practice_panel(ui);
             ui.add_space(12.0);
             self.meters(ui);
             ui.add_space(6.0);
