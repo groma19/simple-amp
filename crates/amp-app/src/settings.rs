@@ -23,6 +23,8 @@ pub struct Settings {
     pub bpm: u32,
     /// Time signature, e.g. "4/4".
     pub time_signature: String,
+    /// Tuner display on/off.
+    pub tuner: bool,
     /// Device name substrings; `None` = auto-detect the Scarlett.
     pub input_device: Option<String>,
     pub output_device: Option<String>,
@@ -48,6 +50,7 @@ impl Default for Settings {
             reverb: p.reverb(),
             bpm: p.bpm(),
             time_signature: p.time_sig().to_string(),
+            tuner: true,
             input_device: None,
             output_device: None,
             input_channel: 0,

@@ -409,7 +409,7 @@ impl eframe::App for AmpApp {
             self.params.set_mute(!self.params.mute());
         }
         if let Ok(e) = &mut self.engine {
-            self.tuner.update(&mut e.tuner_rx);
+            self.tuner.update(&mut e.tuner_rx, self.settings.tuner);
         }
         if pressed(egui::Key::R) {
             self.params.set_reverb(!self.params.reverb());
@@ -443,7 +443,9 @@ impl eframe::App for AmpApp {
                     self.switches(ui);
                 });
             ui.add_space(10.0);
-            self.tuner.show(ui, &self.params, self.engine.is_ok());
+            if self.tuner.show(ui, &self.params, self.engine.is_ok(), &mut self.settings.tuner) {
+                self.last_save = Instant::now() - Duration::from_secs(9);
+            }
             ui.add_space(10.0);
             self.practice_panel(ui);
             ui.add_space(12.0);

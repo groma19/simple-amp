@@ -106,7 +106,7 @@ if `~/.cargo/bin` is on your `PATH`.
 | **GATE** | Noise gate threshold. 0 is off; turn it up until hum disappears between notes. |
 | **CAB SIM** | Speaker-cabinet simulation. Turn it off when you feed a real guitar amp or cabinet. |
 | **REVERB** | Room reverb on/off (also the **R** key). Switching off lets the tail ring out. |
-| **TUNER** | Always on: shows the note, how many cents sharp/flat (green within ±3 ¢) and the frequency. A4 = 440 Hz. |
+| **TUNER** | Tuner on/off (saved). When on, it shows the note, how many cents sharp/flat (green within ±3 ¢) and the frequency. A4 = 440 Hz. |
 | **MUTE** | Silences the output for quiet tuning (also the **T** key). Not saved, so the amp never starts muted. |
 | **METRONOME** | Click track on/off (also the **M** key). Set the tempo (30–300 BPM) with **−** / **+**, by dragging the number, or by clicking it and typing. The tempo is saved. The click isn't recorded, and VOLUME, MUTE and BYPASS don't affect it. |
 | **RECORDER** | **● REC** (also the **Enter** key) counts in one bar, then records until **■ STOP** (Enter again). The menu next to it sets the time signature, which the metronome also follows: pick a common one or type your own, like `11/8` (1–32 beats over 1, 2, 4, 8, 16 or 32); the count-in uses the metronome's BPM, one click per beat (so in 6/8 or 7/8, per eighth note). **■ CANCEL** stops the count-in without saving anything. Each take is saved as two 24-bit WAVs in `~/Music/Simple Amp/`: `take-NNN.wav` (the amp sound) and `take-NNN-di.wav` (the clean guitar, for re-amping with `--offline`). **OPEN FOLDER** shows them, and **CHANGE** picks a different folder. |

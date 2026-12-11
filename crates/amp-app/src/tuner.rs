@@ -46,8 +46,16 @@ impl Tuner {
         }
     }
 
-    /// Drain new input and update the reading. Call once per GUI frame.
-    pub fn update(&mut self, rx: &mut HeapCons<f32>) {
+    /// Drain new input and, if `enabled`, update the reading. Call once per GUI frame.
+    pub fn update(&mut self, rx: &mut HeapCons<f32>, enabled: bool) {
+        if !enabled {
+            // Discard the input so switching back on starts fresh.
+            rx.clear();
+            self.history.clear();
+            self.recent_len = 0;
+            self.shown = None;
+            return;
+        }
         let mut got_any = false;
         loop {
             let n = rx.pop_slice(&mut self.scratch);
@@ -83,7 +91,9 @@ impl Tuner {
         }
     }
 
-    pub fn show(&self, ui: &mut Ui, params: &Params, available: bool) {
+    /// Returns `true` if the user switched the tuner on or off.
+    pub fn show(&self, ui: &mut Ui, params: &Params, available: bool, enabled: &mut bool) -> bool {
+        let mut changed = false;
         Frame::NONE
             .fill(PANEL)
             .stroke(Stroke::new(1.0, Color32::from_gray(55)))
@@ -102,11 +112,15 @@ impl Tuner {
                         (_, true, false) => ACCENT,
                     };
 
-                    // Note name.
+                    // Note name. The panel keeps its size when off, so nothing below moves.
                     let (rect, _) = ui.allocate_exact_size(vec2(84.0, 52.0), egui::Sense::hover());
                     let p = ui.painter();
-                    p.text(rect.left_top(), Align2::LEFT_TOP, "TUNER", FontId::proportional(10.0), Color32::from_gray(120));
-                    if let Some(m) = note {
+                    let (at, align) =
+                        if *enabled { (rect.left_top(), Align2::LEFT_TOP) } else { (rect.left_center(), Align2::LEFT_CENTER) };
+                    p.text(at, align, "TUNER", FontId::proportional(10.0), Color32::from_gray(120));
+                    if !*enabled {
+                        // Just the caption.
+                    } else if let Some(m) = note {
                         let n = Note::from_hz(440.0 * 2f32.powf((m - 69.0) / 12.0));
                         let name = p.text(
                             pos2(rect.left(), rect.bottom() + 4.0),
@@ -126,11 +140,17 @@ impl Tuner {
                         p.text(pos2(rect.left(), rect.bottom() + 4.0), Align2::LEFT_BOTTOM, "–", FontId::proportional(38.0), color);
                     }
 
+                    let label = if *enabled { "ON" } else { "OFF" };
+                    changed = toggle(ui, enabled, label, "Tuner on/off");
+
                     // Right side first (fixed width), then the meter takes what's left.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let mut mute = params.mute();
                         if toggle(ui, &mut mute, "MUTE", "Silence the output while tuning (T)") {
                             params.set_mute(mute);
+                        }
+                        if !*enabled {
+                            return;
                         }
                         ui.add_space(10.0);
                         let hz = note.map(|m| 440.0 * 2f32.powf((m - 69.0) / 12.0));
@@ -148,6 +168,7 @@ impl Tuner {
                     });
                 });
             });
+        changed
     }
 }
 
